@@ -19,7 +19,7 @@ struct ShotModeEditorView: View {
     /// 重剪辑时阶段配置仍按原模式保存，界面统一换算为实际源片秒数。
     private var timeScale: Double {
         guard let sourceDurationSeconds else { return 1 }
-        return sourceDurationSeconds / Double(draft.recordingSeconds)
+        return sourceDurationSeconds / draft.recordingSeconds
     }
 
     private var sourceTimePrefix: String {
@@ -82,20 +82,16 @@ struct ShotModeEditorView: View {
                 LabeledContent("源片实际时长", value: "\(seconds(sourceDurationSeconds)) 秒")
                     .font(.subheadline.monospacedDigit())
             } else {
-                ShotModeParameterSlider(
-                    title: "总录制时长",
-                    valueText: "\(draft.recordingSeconds) 秒",
-                    value: recordingBinding,
-                    range: Double(ShotModeKind.secondsRange.lowerBound)...Double(ShotModeKind.secondsRange.upperBound),
-                    step: 1,
-                    minimumText: "\(ShotModeKind.secondsRange.lowerBound) 秒",
-                    maximumText: "\(ShotModeKind.secondsRange.upperBound) 秒"
-                )
+                LabeledContent("总录制时长", value: "\(seconds(draft.recordingSeconds)) 秒")
+                    .font(.subheadline.monospacedDigit())
             }
         } footer: {
-            Text(sourceDurationSeconds == nil
-                 ? "调整总时长时，各阶段会按当前比例缩放。"
-                 : "源片长度固定，可调节各段的时间分配和播放倍速。")
+            if sourceDurationSeconds == nil {
+                let bounds = ShotModeKind.secondsRange
+                Text("各段可独立调整，总录制时长为各段之和，范围为 \(seconds(bounds.lowerBound))–\(seconds(bounds.upperBound)) 秒。")
+            } else {
+                Text("源片长度固定，可调节各段的时间分配和播放倍速。")
+            }
         }
     }
 
@@ -114,20 +110,23 @@ struct ShotModeEditorView: View {
         } header: {
             Text("节奏时间条")
         } footer: {
-            Text("颜色与下方阶段对应。调整某一段时长，其余阶段按比例分配剩余\(sourceTimePrefix)时间。")
+            if sourceDurationSeconds != nil {
+                Text("颜色与下方阶段对应。调整某一段时长，其余阶段按比例分配剩余源片时间。")
+            }
         }
     }
 
     private func phaseSection(at index: Int) -> some View {
-        Section {
+        let durationRange = phaseDurationRange(at: index)
+        return Section {
             ShotModeParameterSlider(
                 title: "这一段\(sourceTimePrefix)时长",
                 valueText: "\(seconds(phaseDuration(at: index))) 秒",
                 value: durationBinding(at: index),
-                range: phaseDurationRange,
+                range: durationRange,
                 step: sourceDurationSeconds == nil ? 0.25 : 0.01,
-                minimumText: "\(seconds(phaseDurationRange.lowerBound)) 秒",
-                maximumText: "\(seconds(phaseDurationRange.upperBound)) 秒"
+                minimumText: "\(seconds(durationRange.lowerBound)) 秒",
+                maximumText: "\(seconds(durationRange.upperBound)) 秒"
             )
             ShotModeParameterSlider(
                 title: "播放倍速",
@@ -169,23 +168,23 @@ struct ShotModeEditorView: View {
         }
     }
 
-    private var recordingBinding: Binding<Double> {
-        Binding(
-            get: { Double(draft.recordingSeconds) },
-            set: { draft.recordingSeconds = Int($0.rounded()) }
-        )
-    }
-
-    private var phaseDurationRange: ClosedRange<Double> {
+    private func phaseDurationRange(at index: Int) -> ClosedRange<Double> {
+        guard sourceDurationSeconds != nil else { return draft.independentPhaseDurationRange(at: index) }
         let minimum = ShotMode.minimumPhaseDuration
         let otherMinimum = Double(max(0, phaseIndices.count - 1)) * minimum
-        return (minimum * timeScale)...(max(minimum, Double(draft.recordingSeconds) - otherMinimum) * timeScale)
+        return (minimum * timeScale)...(max(minimum, draft.recordingSeconds - otherMinimum) * timeScale)
     }
 
     private func durationBinding(at index: Int) -> Binding<Double> {
         Binding(
             get: { phaseDuration(at: index) },
-            set: { draft.setPhaseDuration($0 / timeScale, at: index) }
+            set: { seconds in
+                if sourceDurationSeconds == nil {
+                    draft.setIndependentPhaseDuration(seconds, at: index)
+                } else {
+                    draft.setPhaseDuration(seconds / timeScale, at: index)
+                }
+            }
         )
     }
 
@@ -214,7 +213,7 @@ struct ShotModeEditorView: View {
     }
 
     private func seconds(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...2)))
+        ShotMode.durationLabel(value)
     }
 
     private func speedDescription(_ rate: Double) -> String {
@@ -244,17 +243,20 @@ private struct ShotModeParameterSlider: View {
             }
             .font(.subheadline)
 
-            Slider(value: $value, in: range, step: step)
-                .accessibilityLabel(title)
-                .accessibilityValue(valueText)
+            let span = range.upperBound - range.lowerBound
+            if span > 0.000001 {
+                Slider(value: $value, in: range, step: min(step, span))
+                    .accessibilityLabel(title)
+                    .accessibilityValue(valueText)
 
-            HStack {
-                Text(minimumText)
-                Spacer()
-                Text(maximumText)
+                HStack {
+                    Text(minimumText)
+                    Spacer()
+                    Text(maximumText)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 5)
     }
@@ -340,6 +342,6 @@ private struct ShotModeTimelineView: View {
     }
 
     private func formatted(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...2)))
+        ShotMode.durationLabel(value)
     }
 }

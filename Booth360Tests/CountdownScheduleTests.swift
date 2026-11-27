@@ -97,6 +97,7 @@ final class CountdownScheduleTests: XCTestCase {
         XCTAssertEqual(TurntableConfig.recordingTimeoutSeconds(recordingSeconds: 15, leadSeconds: 4.5), 23)
         XCTAssertEqual(TurntableConfig.recordingTimeoutSeconds(recordingSeconds: 15, leadSeconds: 3), 21)
         XCTAssertEqual(TurntableConfig.recordingTimeoutSeconds(recordingSeconds: 15, leadSeconds: 0), 18)
+        XCTAssertEqual(TurntableConfig.recordingTimeoutSeconds(recordingSeconds: 10.75, leadSeconds: 3.5), 18)
     }
 
     func testExecutorUsesOriginalDeadlinesForBothHalfSecondChoices() async throws {

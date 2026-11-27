@@ -130,7 +130,7 @@ struct EventListView: View {
                                 .foregroundStyle(.white)
                         }
                     }
-                    Text("\(event.recordingSeconds)s · \(event.effectSettings.summaryText)")
+                    Text("\(ShotMode.durationLabel(event.preferredShotMode.recordingSeconds))s · \(event.effectSettings.summaryText)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

@@ -14,7 +14,7 @@ final class GuestFlowViewModel {
     enum Phase: Equatable {
         case welcome
         case countingDown(Double)
-        case recording(remaining: Int)
+        case recording(remaining: Double)
         case processing
         case result
         case failed(String)
@@ -116,7 +116,7 @@ final class GuestFlowViewModel {
         switch phase {
         case .welcome: return "等待开始"
         case .countingDown(let n): return "倒数 \(RecordingSettings.countdownLabel(n))"
-        case .recording(let r): return "录制中（剩 \(r)s）"
+        case .recording(let r): return "录制中（剩 \(ShotMode.durationLabel(r))s）"
         case .processing: return "处理中"
         case .result: return "展示成品"
         case .failed: return "出错"

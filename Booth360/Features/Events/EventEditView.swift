@@ -242,7 +242,7 @@ struct EventEditView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text("录制 \(shotModesDraft[index].recordingSeconds) 秒")
+                    Text("录制 \(ShotMode.durationLabel(shotModesDraft[index].recordingSeconds)) 秒")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }

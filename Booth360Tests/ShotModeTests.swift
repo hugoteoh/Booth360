@@ -38,6 +38,51 @@ final class ShotModeTests: XCTestCase {
         assertEqual(mode.phaseDurations, [8, 8, 4])
     }
 
+    func testIndependentDurationEditsUpdateTotalAndPreserveOtherPhasesAfterDecoding() throws {
+        var mode = ShotMode(kind: .slowFastSlow, enabled: true)
+        mode.setIndependentPhaseDuration(3.25, at: 0)
+        assertEqual(mode.phaseDurations, [3.25, 5, 2.5])
+        XCTAssertEqual(mode.recordingSeconds, 10.75, accuracy: accuracy)
+        mode.setIndependentPhaseDuration(2, at: 2)
+
+        let decoded = try JSONDecoder().decode(ShotMode.self, from: JSONEncoder().encode(mode))
+        assertEqual(decoded.phaseDurations, [3.25, 5, 2])
+        assertEqual(decoded.phaseRates, [0.5, 2, 0.5])
+        XCTAssertEqual(decoded.recordingSeconds, 10.25, accuracy: accuracy)
+
+        var editedAfterDecoding = decoded
+        editedAfterDecoding.setIndependentPhaseDuration(4.25, at: 1)
+        assertEqual(editedAfterDecoding.phaseDurations, [3.25, 4.25, 2])
+        XCTAssertEqual(editedAfterDecoding.recordingSeconds, 9.5, accuracy: accuracy)
+    }
+
+    func testIndependentDurationEditsRespectLimitsWithoutMovingOtherPhases() {
+        var mode = ShotMode(kind: .fastSlowFast, enabled: true)
+        mode.setIndependentPhaseDuration(100, at: 0)
+        assertEqual(mode.phaseDurations, [12.5, 5, 2.5])
+        XCTAssertEqual(mode.recordingSeconds, 20, accuracy: accuracy)
+        mode.setIndependentPhaseDuration(0, at: 2)
+        assertEqual(mode.phaseDurations, [12.5, 5, 0.25])
+        mode.setIndependentPhaseDuration(0, at: 0)
+        mode.setIndependentPhaseDuration(0, at: 1)
+        assertEqual(mode.phaseDurations, [0.25, 4.5, 0.25])
+        XCTAssertEqual(mode.recordingSeconds, 5, accuracy: accuracy)
+
+        let before = mode
+        mode.setIndependentPhaseDuration(.nan, at: 0)
+        mode.setIndependentPhaseDuration(1, at: -1)
+        XCTAssertEqual(mode, before)
+    }
+
+    func testIndependentDurationRangeCanEndAtItsMinimum() {
+        var mode = ShotMode(kind: .slowFastSlow, enabled: true)
+        mode.setIndependentPhaseDuration(0.25, at: 0)
+        mode.setIndependentPhaseDuration(20, at: 1)
+        let range = mode.independentPhaseDurationRange(at: 0)
+        XCTAssertEqual(range.lowerBound, 0.25, accuracy: accuracy)
+        XCTAssertEqual(range.upperBound, 0.25, accuracy: accuracy)
+    }
+
     func testExtremeDurationEditsRespectTheMinimumAndFixedRecordingLength() {
         for kind in ShotModeKind.activeKinds {
             var mode = ShotMode(kind: kind, enabled: true, recordingSeconds: 5)
@@ -95,9 +140,9 @@ final class ShotModeTests: XCTestCase {
     }
 
     func testRecordingLengthAlwaysStaysWithinSupportedLimits() {
-        var mode = ShotMode(kind: .doubleSlow, enabled: true, recordingSeconds: Int.max)
+        var mode = ShotMode(kind: .doubleSlow, enabled: true, recordingSeconds: Double.greatestFiniteMagnitude)
         XCTAssertEqual(mode.recordingSeconds, 20)
-        mode.recordingSeconds = Int.min
+        mode.recordingSeconds = -Double.greatestFiniteMagnitude
         XCTAssertEqual(mode.recordingSeconds, 5)
         assertValid(mode)
     }
@@ -154,7 +199,7 @@ final class ShotModeTests: XCTestCase {
     func testLibraryMigrationPreservesOldSelectionIdentityAndRecordingLength() {
         let oldKinds: [ShotModeKind] = [.slowFastSlow, .slowGlide, .rapidFade, .rushback]
         let saved = oldKinds.enumerated().map { index, kind in
-            ShotMode(kind: kind, enabled: index != 2, recordingSeconds: 7 + index)
+            ShotMode(kind: kind, enabled: index != 2, recordingSeconds: Double(7 + index))
         }
         let migrated = ShotMode.migrated(from: saved)
         XCTAssertEqual(migrated.map(\.kind), ShotModeKind.activeKinds)
@@ -232,7 +277,7 @@ final class ShotModeTests: XCTestCase {
     }
 
     private func assertValid(_ mode: ShotMode, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(mode.phaseDurations.reduce(0, +), Double(mode.recordingSeconds), accuracy: accuracy, file: file, line: line)
+        XCTAssertEqual(mode.phaseDurations.reduce(0, +), mode.recordingSeconds, accuracy: accuracy, file: file, line: line)
         XCTAssertTrue(mode.phaseDurations.allSatisfy { $0.isFinite && $0 >= ShotMode.minimumPhaseDuration - accuracy }, file: file, line: line)
         XCTAssertTrue(mode.phaseRates.allSatisfy { $0.isFinite && ShotMode.phaseRateRange.contains($0) }, file: file, line: line)
         XCTAssertTrue(mode.estimatedOutputSeconds.isFinite && mode.estimatedOutputSeconds > 0, file: file, line: line)

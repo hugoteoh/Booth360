@@ -349,7 +349,7 @@ struct CaptureView: View {
                                 .font(.title3)
                             Text(mode.kind.displayName)
                                 .font(.caption2.weight(.semibold))
-                            Text("\(mode.recordingSeconds)s")
+                            Text("\(ShotMode.durationLabel(mode.recordingSeconds))s")
                                 .font(.system(size: 9))
                                 .opacity(0.7)
                         }
@@ -382,7 +382,7 @@ struct CaptureView: View {
                 VStack(spacing: 4) {
                     Label("调节当前模式", systemImage: "slider.horizontal.3")
                         .font(.subheadline.weight(.semibold))
-                    Text("\(mode.kind.displayName) · 录制 \(mode.recordingSeconds) 秒")
+                    Text("\(mode.kind.displayName) · 录制 \(ShotMode.durationLabel(mode.recordingSeconds)) 秒")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.8))
                 }
@@ -457,7 +457,7 @@ struct CaptureView: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(.red)
                         .frame(width: 38, height: 38)
-                    Text("\(viewModel.recordingElapsedSeconds)s / \(viewModel.effectiveRecordingSeconds)s")
+                    Text("\(viewModel.recordingElapsedSeconds)s / \(ShotMode.durationLabel(viewModel.effectiveRecordingSeconds))s")
                         .font(.caption.weight(.bold).monospacedDigit())
                         .foregroundStyle(.white)
                         .offset(y: 64)

@@ -132,10 +132,10 @@ enum ShotModeKind: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var defaultSeconds: Int { 10 }
+    var defaultSeconds: Double { 10 }
 
     /// 模式录制时长的可选范围（秒）。
-    static let secondsRange = 5...20
+    static let secondsRange: ClosedRange<Double> = 5...20
 }
 
 /// 活动模式的完整配置。durationWeights 描述源片份额，rates 描述各阶段播放倍率。
@@ -144,7 +144,7 @@ struct ShotMode: Codable, Equatable, Identifiable {
     var id: UUID = UUID()
     var kindRaw: String
     var enabled: Bool
-    var recordingSeconds: Int {
+    var recordingSeconds: Double {
         didSet { recordingSeconds = Self.clampedSeconds(recordingSeconds) }
     }
     var durationWeights: [Double]?
@@ -158,7 +158,7 @@ struct ShotMode: Codable, Equatable, Identifiable {
     init(
         kind: ShotModeKind,
         enabled: Bool,
-        recordingSeconds: Int? = nil,
+        recordingSeconds: Double? = nil,
         durationWeights: [Double]? = nil,
         rates: [Double]? = nil
     ) {
@@ -179,7 +179,7 @@ struct ShotMode: Codable, Equatable, Identifiable {
         let decodedKind = ShotModeKind(rawValue: kindRaw) ?? .slowFastSlow
         id = (try? container.decodeIfPresent(UUID.self, forKey: .id)) ?? Self.defaultID(for: decodedKind)
         enabled = (try? container.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
-        recordingSeconds = Self.clampedSeconds((try? container.decodeIfPresent(Int.self, forKey: .recordingSeconds)) ?? 10)
+        recordingSeconds = Self.clampedSeconds((try? container.decodeIfPresent(Double.self, forKey: .recordingSeconds)) ?? decodedKind.defaultSeconds)
         durationWeights = Self.sanitizedWeights(
             try? container.decodeIfPresent([Double].self, forKey: .durationWeights),
             defaults: decodedKind.ops.map { $0.toFraction - $0.fromFraction })
@@ -202,7 +202,7 @@ struct ShotMode: Codable, Equatable, Identifiable {
     /// 按源片秒数显示；修改录制总长时仍保留所设阶段份额。
     var phaseDurations: [Double] {
         let weights = Self.sanitizedWeights(durationWeights, defaults: defaultWeights) ?? defaultWeights
-        return Self.distributedDurations(weights: weights, total: Double(recordingSeconds))
+        return Self.distributedDurations(weights: weights, total: recordingSeconds)
     }
 
     var phaseRates: [Double] {
@@ -227,7 +227,7 @@ struct ShotMode: Codable, Equatable, Identifiable {
     mutating func setPhaseDuration(_ seconds: Double, at index: Int) {
         var durations = phaseDurations
         guard durations.indices.contains(index), seconds.isFinite else { return }
-        let total = Double(recordingSeconds)
+        let total = recordingSeconds
         let maximum = total - Double(durations.count - 1) * Self.minimumPhaseDuration
         let selected = min(max(seconds, Self.minimumPhaseDuration), maximum)
         let otherIndices = durations.indices.filter { $0 != index }
@@ -235,6 +235,31 @@ struct ShotMode: Codable, Equatable, Identifiable {
         durations[index] = selected
         for (offset, otherIndex) in otherIndices.enumerated() { durations[otherIndex] = others[offset] }
         durationWeights = durations.map { $0 / total }
+    }
+
+    /// 调整拍摄模式时，只修改指定阶段的时长，并让录制总长跟随。
+    mutating func setIndependentPhaseDuration(_ seconds: Double, at index: Int) {
+        var durations = phaseDurations
+        guard durations.indices.contains(index), seconds.isFinite else { return }
+        let range = independentPhaseDurationRange(at: index)
+        let selected = min(max(seconds, range.lowerBound), range.upperBound)
+        guard selected != durations[index] else { return }
+        durations[index] = selected
+        recordingSeconds = durations.reduce(0, +)
+        durationWeights = durations.map { $0 / recordingSeconds }
+    }
+
+    func independentPhaseDurationRange(at index: Int) -> ClosedRange<Double> {
+        let durations = phaseDurations
+        guard durations.indices.contains(index) else { return Self.minimumPhaseDuration...Self.minimumPhaseDuration }
+        let otherSeconds = durations.prefix(index).reduce(0, +) + durations.dropFirst(index + 1).reduce(0, +)
+        let minimum = max(Self.minimumPhaseDuration, ShotModeKind.secondsRange.lowerBound - otherSeconds)
+        let maximum = max(minimum, ShotModeKind.secondsRange.upperBound - otherSeconds)
+        return minimum...maximum
+    }
+
+    static func durationLabel(_ seconds: Double) -> String {
+        seconds.formatted(.number.precision(.fractionLength(0...2)))
     }
 
     mutating func setPhaseRate(_ rate: Double, at index: Int) {
@@ -253,8 +278,9 @@ struct ShotMode: Codable, Equatable, Identifiable {
     private var defaultWeights: [Double] { kind.ops.map { $0.toFraction - $0.fromFraction } }
     private var defaultRates: [Double] { kind.ops.map(\.rate) }
 
-    private static func clampedSeconds(_ value: Int) -> Int {
-        min(max(value, ShotModeKind.secondsRange.lowerBound), ShotModeKind.secondsRange.upperBound)
+    private static func clampedSeconds(_ value: Double) -> Double {
+        guard value.isFinite else { return ShotModeKind.slowFastSlow.defaultSeconds }
+        return min(max(value, ShotModeKind.secondsRange.lowerBound), ShotModeKind.secondsRange.upperBound)
     }
 
     private static func sanitizedWeights(_ weights: [Double]?, defaults: [Double]) -> [Double]? {

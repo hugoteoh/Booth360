@@ -111,11 +111,11 @@ struct GuestModeView: View {
 
     // MARK: - 录制中
 
-    private func recordingOverlay(remaining: Int) -> some View {
+    private func recordingOverlay(remaining: Double) -> some View {
         VStack {
             HStack(spacing: 8) {
                 Circle().fill(.red).frame(width: 12, height: 12)
-                Text("录制中 · 剩余 \(remaining)s")
+                Text("录制中 · 剩余 \(ShotMode.durationLabel(remaining))s")
                     .font(.headline.monospacedDigit())
                     .foregroundStyle(.white)
             }
@@ -228,7 +228,7 @@ private struct WelcomeOverlay: View {
                                 Button { onSelectMode(mode) } label: {
                                     VStack(spacing: 5) {
                                         Text(mode.kind.displayName).font(.headline)
-                                        Text("录制 \(mode.recordingSeconds) 秒")
+                                        Text("录制 \(ShotMode.durationLabel(mode.recordingSeconds)) 秒")
                                             .font(.caption.monospacedDigit())
                                     }
                                     .foregroundStyle(.white)
@@ -248,7 +248,7 @@ private struct WelcomeOverlay: View {
                         .padding(.horizontal, 2)
                     }
                 } else if let mode = shotModes.first {
-                    Text("\(mode.kind.displayName) · 录制 \(mode.recordingSeconds) 秒")
+                    Text("\(mode.kind.displayName) · 录制 \(ShotMode.durationLabel(mode.recordingSeconds)) 秒")
                         .font(.headline)
                         .foregroundStyle(.white)
                 }

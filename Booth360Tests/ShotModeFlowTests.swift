@@ -33,7 +33,7 @@ final class ShotModeFlowTests: XCTestCase {
 
     func testCustomModeAndPreferredSelectionSurviveSaveAndFreshContextFetch() throws {
         let event = EventTemplate(name: "自定义节奏活动")
-        let custom = adjustedMode(kind: .doubleSlow, recordingSeconds: 16)
+        let custom = adjustedMode(kind: .doubleSlow, recordingSeconds: 16.75)
         replaceMode(custom, in: event)
         event.selectShotMode(custom)
         context.insert(event)
@@ -262,7 +262,7 @@ final class ShotModeFlowTests: XCTestCase {
 
         var editedB = selectedB
         editedB.recordingSeconds = 19
-        editedB.setPhaseDuration(8, at: 1)
+        editedB.setIndependentPhaseDuration(editedB.phaseDurations[1] - 0.25, at: 1)
         editedB.setPhaseRate(0.25, at: 3)
         replaceMode(editedB, in: eventB)
         try context.save()
@@ -270,15 +270,15 @@ final class ShotModeFlowTests: XCTestCase {
 
         XCTAssertEqual(capture.selectedShotModeID, selectedB.id)
         XCTAssertEqual(capture.selectedShotMode, editedB)
-        XCTAssertEqual(capture.effectiveRecordingSeconds, 19)
+        XCTAssertEqual(capture.effectiveRecordingSeconds, 18.75, accuracy: 0.000001)
         XCTAssertEqual(capture.phase, .idle)
         XCTAssertEqual(camera.status, .idle)
         XCTAssertFalse(camera.session.isRunning)
     }
 
-    private func adjustedMode(kind: ShotModeKind, recordingSeconds: Int) -> ShotMode {
+    private func adjustedMode(kind: ShotModeKind, recordingSeconds: Double) -> ShotMode {
         var mode = ShotMode(kind: kind, enabled: true, recordingSeconds: recordingSeconds)
-        mode.setPhaseDuration(Double(recordingSeconds) * 0.4, at: 0)
+        mode.setPhaseDuration(recordingSeconds * 0.4, at: 0)
         mode.setPhaseRate(0.25, at: 0)
         mode.setPhaseRate(3.25, at: mode.phaseRates.count - 1)
         return mode
@@ -297,7 +297,7 @@ final class ShotModeFlowTests: XCTestCase {
     private func makeClip(eventID: UUID?, mode: ShotMode?, duration: Double? = nil) -> SourceClip {
         SourceClip(
             fileName: "test-\(UUID().uuidString).mov",
-            durationSeconds: duration ?? Double(mode?.recordingSeconds ?? 10),
+            durationSeconds: duration ?? mode?.recordingSeconds ?? 10,
             width: 1080,
             height: 1920,
             frameRate: 60,

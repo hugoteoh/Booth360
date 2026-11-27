@@ -36,7 +36,7 @@ enum TimelineBuilder {
         guard duration.isFinite, duration > 0 else { return [] }
         let phaseDurations = mode.phaseDurations
         let phaseRates = mode.phaseRates
-        let configuredDuration = Double(mode.recordingSeconds)
+        let configuredDuration = mode.recordingSeconds
         var sourceStart = 0.0
         var configuredEnd = 0.0
         var single: [TimelineSegment] = []

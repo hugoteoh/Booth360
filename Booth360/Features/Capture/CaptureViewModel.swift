@@ -67,8 +67,8 @@ final class CaptureViewModel {
     }
 
     /// 本次录制实际时长：选中模式的时长优先，否则用页面上的「录 Ns」。
-    var effectiveRecordingSeconds: Int {
-        recordingShotMode?.recordingSeconds ?? selectedShotMode?.recordingSeconds ?? settings.recordingSeconds
+    var effectiveRecordingSeconds: Double {
+        recordingShotMode?.recordingSeconds ?? selectedShotMode?.recordingSeconds ?? Double(settings.recordingSeconds)
     }
 
     let engine: CameraEngine

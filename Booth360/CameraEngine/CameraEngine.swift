@@ -310,7 +310,7 @@ final class CameraEngine {
 
     /// 开始录制并等待完成（到达 maxSeconds 自动停止，或外部调用 stopRecording）。
     /// 成功返回已落盘的片段信息；文件由调用方决定去留。
-    func startRecording(to url: URL, maxSeconds: Int) async throws -> RecordedClipInfo {
+    func startRecording(to url: URL, maxSeconds: Double) async throws -> RecordedClipInfo {
         try await withCheckedThrowingContinuation { continuation in
             sessionQueue.async { [self] in
                 guard session.isRunning, !movieOutput.isRecording, recordingCompletion == nil else {
@@ -328,7 +328,7 @@ final class CameraEngine {
                         movieOutput.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: connection)
                     }
                 }
-                movieOutput.maxRecordedDuration = CMTime(seconds: Double(maxSeconds), preferredTimescale: 600)
+                movieOutput.maxRecordedDuration = CMTime(seconds: maxSeconds, preferredTimescale: 600)
                 recordingCompletion = { result in
                     continuation.resume(with: result.mapError { $0 as Error })
                 }
