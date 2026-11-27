@@ -83,10 +83,10 @@ extension EventTemplate {
         }
     }
 
-    var cameraConfiguration: CameraConfiguration {
+    func cameraConfiguration(resolution: CaptureResolution) -> CameraConfiguration {
         CameraConfiguration(
             lens: CameraLens(rawValue: lensRawValue) ?? .wide,
-            resolution: .hd1080,
+            resolution: resolution,
             frameRate: CaptureFrameRate(rawValue: frameRateRawValue) ?? .fps60,
             recordsAudio: true
         )
@@ -140,11 +140,16 @@ extension EventTemplate {
     }
 
     /// 拍摄时传入锁定的配置，自动处理与嘉宾流程使用同一套参数。
-    func resolvedEffectSettings(mode: ShotMode? = nil) -> EffectSettings {
+    func resolvedEffectSettings(mode: ShotMode? = nil, captureResolution: CaptureResolution? = nil) -> EffectSettings {
         var settings = effectSettings
         let selected = mode ?? preferredShotMode
         settings.shotMode = selected
         settings.shotKindRaw = selected.kindRaw
+        switch captureResolution {
+        case .qhd2K: settings.resolution = .r2K
+        case .uhd4K: settings.resolution = .r4K
+        case .hd1080, nil: break
+        }
         return settings
     }
 }

@@ -84,9 +84,23 @@ final class EventPersistenceTests: XCTestCase {
         EventManager.activeEventID = nil
         let event = manager.createEvent(named: "婚礼A", in: context)
         XCTAssertEqual(EventManager.activeEventID, event.id, "第一个活动自动设为当前")
-        XCTAssertEqual(event.cameraConfiguration.frameRate, .fps60)
+        XCTAssertEqual(event.cameraConfiguration(resolution: .hd1080).frameRate, .fps60)
         XCTAssertEqual(event.recordingSettings.recordingSeconds, 15)
         XCTAssertNil(event.aiEnabledCOSHost)
+    }
+
+    func testGuestCameraAndAutomaticRenderUseSelectedHighResolution() {
+        let event = EventTemplate(name: "高分辨率")
+        var templateSettings = event.effectSettings
+        templateSettings.resolution = .r720
+        event.effectSettings = templateSettings
+
+        for (capture, output) in [(CaptureResolution.qhd2K, OutputResolution.r2K), (.uhd4K, .r4K)] {
+            XCTAssertEqual(event.cameraConfiguration(resolution: capture).resolution, capture)
+            XCTAssertEqual(event.resolvedEffectSettings(captureResolution: capture).resolution, output)
+        }
+        XCTAssertEqual(event.resolvedEffectSettings(captureResolution: .hd1080).resolution, .r720)
+        XCTAssertEqual(event.effectSettings.resolution, .r720)
     }
 
     func testAISettingPersistsForActivity() throws {

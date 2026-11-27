@@ -70,6 +70,7 @@ enum OutputAspect: String, CaseIterable, Identifiable, Codable {
 enum OutputResolution: String, CaseIterable, Identifiable, Codable {
     case r720
     case r1080
+    case r2K
     case r4K
 
     var id: String { rawValue }
@@ -78,6 +79,7 @@ enum OutputResolution: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .r720: return "720p"
         case .r1080: return "1080p"
+        case .r2K: return "2K"
         case .r4K: return "4K"
         }
     }
@@ -86,6 +88,7 @@ enum OutputResolution: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .r720: return 720
         case .r1080: return 1080
+        case .r2K: return 1440
         case .r4K: return 2160
         }
     }

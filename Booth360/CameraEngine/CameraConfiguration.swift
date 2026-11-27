@@ -44,9 +44,10 @@ enum CameraLens: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// 录制分辨率。Phase 1 只开放 1080p；4K 枚举先就位，Phase 2 起在 UI 开放。
+/// 拍摄分辨率。2K 可使用 4K 传感器格式，活动成片再缩到 2K。
 enum CaptureResolution: String, CaseIterable, Identifiable, Codable {
     case hd1080
+    case qhd2K
     case uhd4K
 
     var id: String { rawValue }
@@ -54,6 +55,7 @@ enum CaptureResolution: String, CaseIterable, Identifiable, Codable {
     var displayName: String {
         switch self {
         case .hd1080: return "1080p"
+        case .qhd2K: return "2K"
         case .uhd4K: return "4K"
         }
     }
@@ -62,6 +64,7 @@ enum CaptureResolution: String, CaseIterable, Identifiable, Codable {
     var width: Int32 {
         switch self {
         case .hd1080: return 1920
+        case .qhd2K: return 2560
         case .uhd4K: return 3840
         }
     }
@@ -69,6 +72,7 @@ enum CaptureResolution: String, CaseIterable, Identifiable, Codable {
     var height: Int32 {
         switch self {
         case .hd1080: return 1080
+        case .qhd2K: return 1440
         case .uhd4K: return 2160
         }
     }

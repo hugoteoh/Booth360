@@ -81,6 +81,8 @@ final class CropGeometryTests: XCTestCase {
                        CGSize(width: 1080, height: 1350))
         XCTAssertEqual(EffectSettings.renderSize(aspect: .portrait916, resolution: .r720),
                        CGSize(width: 720, height: 1280))
+        XCTAssertEqual(EffectSettings.renderSize(aspect: .portrait916, resolution: .r2K),
+                       CGSize(width: 1440, height: 2560))
     }
 
     func testRenderSizesAreEven() {

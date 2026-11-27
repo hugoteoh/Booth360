@@ -62,6 +62,26 @@ final class ShotModeExportTests: XCTestCase {
         try await assertExport(output, expectedSeconds: expected)
     }
 
+    func testAutomatic2KRenderWritesExactPortraitDimensions() async throws {
+        let directory = try workspace()
+        let source = directory.appendingPathComponent("source.mp4")
+        let output = directory.appendingPathComponent("2k.mp4")
+        try await TestVideoFixture.writeVideo(to: source, frames: 12)
+
+        let event = EventTemplate(name: "2K")
+        var settings = event.resolvedEffectSettings(captureResolution: .qhd2K)
+        settings.codec = .h264
+        settings.aspect = .portrait916
+        let engine = VideoProcessingEngine()
+        _ = try await engine.export(.init(sourceURL: source, settings: settings, outputURL: output))
+
+        let asset = AVURLAsset(url: output)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let size = try await track.load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 1440, height: 2560))
+    }
+
     func testSourceTailClampingPreservesRateInsteadOfStretchingMissingFrames() async throws {
         let directory = try workspace()
         let source = directory.appendingPathComponent("tail.mp4")

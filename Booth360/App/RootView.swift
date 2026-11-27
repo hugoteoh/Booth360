@@ -25,6 +25,7 @@ struct RootView: View {
         .fullScreenCover(item: $guestEvent) { event in
             GuestModeView(
                 event: event,
+                captureResolution: viewModel.captureResolution,
                 cameraEngine: viewModel.engine,
                 storage: storage
             ) {

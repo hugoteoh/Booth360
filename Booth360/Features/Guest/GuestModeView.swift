@@ -5,6 +5,7 @@ import AVKit
 /// 嘉宾模式全屏界面。退出只能通过 隐藏角落长按 2 秒 → 管理员 PIN。
 struct GuestModeView: View {
     let event: EventTemplate
+    let captureResolution: CaptureResolution
     let cameraEngine: CameraEngine
     let storage: FileStorageService
     let onExit: () -> Void
@@ -50,6 +51,7 @@ struct GuestModeView: View {
                     event: event,
                     storage: storage,
                     blocked: monitor.blocksNewRecording,
+                    cameraReady: viewModel.canStartRecording,
                     warnings: monitor.warnings.filter(\.isCritical),
                     shotModes: viewModel.shotModes,
                     selectedModeID: viewModel.selectedShotMode.id,
@@ -91,7 +93,7 @@ struct GuestModeView: View {
             if event.turntableSpinEnabled {
                 turntable.reconnectRememberedIfNeeded()
             }
-            viewModel.onAppear(modelContext: modelContext)
+            await viewModel.onAppear(modelContext: modelContext, captureResolution: captureResolution)
         }
         .onDisappear { viewModel.teardown() }
         // 局域网控制台的“开始拍摄”
@@ -176,6 +178,7 @@ private struct WelcomeOverlay: View {
     let event: EventTemplate
     let storage: FileStorageService
     let blocked: Bool
+    let cameraReady: Bool
     let warnings: [SystemStatusMonitor.Warning]
     let shotModes: [ShotMode]
     let selectedModeID: UUID
@@ -267,6 +270,8 @@ private struct WelcomeOverlay: View {
                                     .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
                             )
                     }
+                    .disabled(!cameraReady)
+                    .opacity(cameraReady ? 1 : 0.55)
                 }
 
                 if event.motionTriggerEnabled {

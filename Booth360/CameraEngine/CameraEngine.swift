@@ -9,6 +9,7 @@ struct RecordedClipInfo: Equatable {
     let durationSeconds: Double
     let width: Int
     let height: Int
+    let captureResolution: CaptureResolution
     let frameRate: Double
     let lens: CameraLens
 }
@@ -63,7 +64,7 @@ final class CameraEngine {
     @ObservationIgnored private var notificationTokens: [NSObjectProtocol] = []
     @ObservationIgnored private var recordingCompletion: ((Result<RecordedClipInfo, CameraError>) -> Void)?
     /// sessionQueue 上维护的“当前生效”快照，录制完成时用来生成 RecordedClipInfo。
-    @ObservationIgnored private var activeSelection: (configuration: CameraConfiguration, frameRate: Double)?
+    @ObservationIgnored private var activeSelection: (configuration: CameraConfiguration, format: FormatCandidate, frameRate: Double)?
 
     init() {
         setUpDelegateProxy()
@@ -87,6 +88,7 @@ final class CameraEngine {
         let audioAllowed = configuration.recordsAudio
             ? await Self.ensurePermission(for: .audio)
             : false
+        guard !Task.isCancelled else { return }
 
         do {
             let result = try await performConfiguration(configuration, includeAudio: audioAllowed)
@@ -96,8 +98,8 @@ final class CameraEngine {
                 self.manualLimits = result.limits
                 self.audioEnabled = audioAllowed
                 self.stabilizationDescription = result.stabilization
-                self.activeFormatSummary =
-                    "\(configuration.resolution.displayName) · \(Int(result.frameRate))FPS · \(configuration.lens.displayName)"
+                let resolutionLabel = result.uses4KFor2K ? "2K · 4K 采集" : configuration.resolution.displayName
+                self.activeFormatSummary = "\(resolutionLabel) · \(Int(result.frameRate))FPS · \(configuration.lens.displayName)"
                 self.status = .running
                 self.rebuildRotationCoordinator()
             }
@@ -113,6 +115,7 @@ final class CameraEngine {
     private struct ConfigurationResult {
         let frameRate: Double
         let didFallBack: Bool
+        let uses4KFor2K: Bool
         let limits: ManualControlLimits
         let stabilization: String
     }
@@ -243,10 +246,12 @@ final class CameraEngine {
             AppLogger.camera.info("防抖模式: \(stabilizationText, privacy: .public)")
         }
 
-        activeSelection = (configuration, selection.frameRate)
+        let selectedFormat = candidates[selection.index]
+        activeSelection = (configuration, selectedFormat, selection.frameRate)
         return ConfigurationResult(
             frameRate: selection.frameRate,
             didFallBack: selection.didFallBack,
+            uses4KFor2K: configuration.resolution == .qhd2K && selectedFormat.width == CaptureResolution.uhd4K.width,
             limits: Self.limits(for: device),
             stabilization: stabilizationText
         )
@@ -375,8 +380,9 @@ final class CameraEngine {
             let info = RecordedClipInfo(
                 url: url,
                 durationSeconds: output.recordedDuration.seconds.isFinite ? output.recordedDuration.seconds : 0,
-                width: Int(config.resolution.width),
-                height: Int(config.resolution.height),
+                width: Int(activeSelection?.format.width ?? config.resolution.width),
+                height: Int(activeSelection?.format.height ?? config.resolution.height),
+                captureResolution: config.resolution,
                 frameRate: frameRate,
                 lens: config.lens
             )

@@ -100,6 +100,7 @@ final class CaptureViewModel {
     }
 
     var isBusy: Bool { phase != .idle || processingEngine.isBusy }
+    var captureResolution: CaptureResolution { adminConfiguration.resolution }
 
     // MARK: - 相机配置
 
@@ -252,7 +253,7 @@ final class CaptureViewModel {
         updateAutomation()
         guard phase == .idle, !processingEngine.isBusy, review == nil, !isEditingShotMode,
               hub?.guestActive != true,
-              engine.status == .running else { return }
+              engine.status == .running, engine.currentConfiguration.resolution == captureResolution else { return }
         lastSavedClip = nil
         errorMessage = nil
 
@@ -339,7 +340,7 @@ final class CaptureViewModel {
             let clip = saveClipRecord(info)
             // 有「当前活动」→ 按模板自动处理并弹成片确认（与嘉宾模式同一逻辑）
             if let clip {
-                await autoProcessWithActiveEvent(clip: clip, sourceURL: info.url)
+                await autoProcessWithActiveEvent(clip: clip, recording: info)
             }
         } catch {
             stopTurntableIfSpinning()
@@ -390,7 +391,7 @@ final class CaptureViewModel {
 
     // MARK: - 模板自动处理（拍完 → 处理中 → 成片确认）
 
-    private func autoProcessWithActiveEvent(clip: SourceClip, sourceURL: URL) async {
+    private func autoProcessWithActiveEvent(clip: SourceClip, recording: RecordedClipInfo) async {
         guard let modelContext, let event = recordingEvent else {
             // 没有当前活动：退回"已保存 + 处理/预览"手动入口
             lastSavedClip = clip
@@ -399,14 +400,14 @@ final class CaptureViewModel {
         let manager = EventManager(storage: storage)
         let overlayImage = manager.loadImage(event: event, fileName: event.overlayFileName)
         let musicURL = manager.musicURL(event: event)
-        var effect = event.resolvedEffectSettings(mode: clip.capturedShotMode)
+        var effect = event.resolvedEffectSettings(mode: clip.capturedShotMode, captureResolution: recording.captureResolution)
         effect.overlayEnabled = effect.overlayEnabled && overlayImage != nil
         effect.musicEnabled = effect.musicEnabled && musicURL != nil
 
         let outputURL = storage.newRenderURL()
         do {
             let result = try await processingEngine.export(VideoProcessingEngine.RenderRequest(
-                sourceURL: sourceURL,
+                sourceURL: recording.url,
                 settings: effect,
                 overlayImage: overlayImage?.cgImage,
                 overlayVideoURL: manager.overlayVideoURL(event: event),

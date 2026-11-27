@@ -34,6 +34,9 @@ final class GuestFlowViewModel {
     private(set) var currentRender: RenderedVideo?
     private(set) var autoReturnRemaining: Int = 0
     private(set) var selectedShotModeID: UUID
+    private var cameraConfigured = false
+
+    var canStartRecording: Bool { cameraConfigured && cameraEngine.status == .running }
 
     var shotModes: [ShotMode] { event.enabledShotModes }
     var selectedShotMode: ShotMode {
@@ -64,17 +67,25 @@ final class GuestFlowViewModel {
         self.selectedShotModeID = event.preferredShotMode.id
     }
 
-    /// 进入嘉宾模式：按活动配置重配相机，装好 Motion Trigger 与远程桥。
-    func onAppear(modelContext: ModelContext) {
+    /// 进入嘉宾模式：使用拍摄页选定的分辨率和活动镜头配置。
+    func onAppear(modelContext: ModelContext, captureResolution: CaptureResolution) async {
+        cameraConfigured = false
         self.modelContext = modelContext
         motionTrigger.onTrigger = { [weak self] in self?.startTapped() }
         hub?.guestActive = true
         phaseDidChange()
-        Task { await cameraEngine.configure(event.cameraConfiguration) }
+        await cameraEngine.configure(event.cameraConfiguration(resolution: captureResolution))
+        guard !Task.isCancelled else { return }
+        if case .failed(let error) = cameraEngine.status {
+            phase = .failed(error.localizedDescription)
+            return
+        }
+        cameraConfigured = true
     }
 
     /// 退出嘉宾模式：停掉一切进行中的任务。
     func teardown() {
+        cameraConfigured = false
         flowTask?.cancel()
         autoReturnTask?.cancel()
         processingEngine.cancel()
@@ -123,7 +134,7 @@ final class GuestFlowViewModel {
 
     /// Start：仅 welcome 且相机就绪时有效（防狂点）。按钮/Motion Trigger/远程控制共用。
     func startTapped() {
-        guard phase == .welcome, cameraEngine.status == .running else { return }
+        guard phase == .welcome, canStartRecording else { return }
         if blockedProvider?() == true { return }
         startFlow(mode: selectedShotMode)
     }
@@ -237,7 +248,7 @@ final class GuestFlowViewModel {
             let manager = EventManager(storage: storage)
             let overlayImage = manager.loadImage(event: event, fileName: event.overlayFileName)
             let musicURL = manager.musicURL(event: event)
-            var settings = event.resolvedEffectSettings(mode: mode)
+            var settings = event.resolvedEffectSettings(mode: mode, captureResolution: info.captureResolution)
             settings.overlayEnabled = settings.overlayEnabled && overlayImage != nil
             settings.musicEnabled = settings.musicEnabled && musicURL != nil
 

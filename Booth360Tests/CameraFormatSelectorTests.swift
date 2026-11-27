@@ -29,6 +29,23 @@ final class CameraFormatSelectorTests: XCTestCase {
         XCTAssertEqual(selection?.didFallBack, false)
     }
 
+    func test2KPrefersNativeAtTheSameFrameRateAndUses4KToPreserveFrameRate() {
+        let native2K = FormatCandidate(index: 6, width: 2560, height: 1440, maxFrameRate: 30,
+                                       isBinned: false, isMultiCamOnly: false)
+        let formats = typicalFormats + [native2K]
+        XCTAssertEqual(CameraFormatSelector.select(from: formats, resolution: .qhd2K, requestedFrameRate: 30)?.index, 6)
+        XCTAssertEqual(CameraFormatSelector.select(from: formats, resolution: .qhd2K, requestedFrameRate: 60)?.index, 5)
+    }
+
+    func test2KUses4KWhenNativeIsMissingAndDoesNotUpscale1080p() {
+        let selection = CameraFormatSelector.select(from: typicalFormats, resolution: .qhd2K, requestedFrameRate: 120)
+        XCTAssertEqual(selection?.index, 5)
+        XCTAssertEqual(selection?.frameRate, 60)
+        XCTAssertEqual(selection?.didFallBack, true)
+        XCTAssertNil(CameraFormatSelector.select(from: Array(typicalFormats.dropLast()),
+                                                resolution: .qhd2K, requestedFrameRate: 30))
+    }
+
     func testFallsBackTo30WhenOnly30Supported() {
         // 类似超广角只支持 1080p30 的情况
         let formats = [
