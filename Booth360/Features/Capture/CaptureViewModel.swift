@@ -87,7 +87,7 @@ final class CaptureViewModel {
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var elapsedTask: Task<Void, Never>?
     @ObservationIgnored private var recordingShotMode: ShotMode?
-    @ObservationIgnored private var recordingEvent: EventTemplate?
+    @ObservationIgnored private(set) var recordingEvent: EventTemplate?
     @ObservationIgnored private var modesEventID: UUID?
     /// 管理员端自己的相机配置（嘉宾模式会改 engine 配置，退出后据此还原）。
     @ObservationIgnored private var adminConfiguration = CameraConfiguration.phase1Default

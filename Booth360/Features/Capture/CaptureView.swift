@@ -19,16 +19,15 @@ struct CaptureView: View {
     @AppStorage("booth360.activeEventID") private var activeEventIDRaw = ""
 
     private var engine: CameraEngine { viewModel.engine }
-    private var activeEventRevision: Date? {
-        EventManager.activeEvent(in: modelContext)?.updatedAt
-    }
-
     private var canEditShotMode: Bool {
         viewModel.phase == .idle && !viewModel.processingEngine.isBusy
             && viewModel.review == nil && !hub.guestActive
     }
 
     var body: some View {
+        let activeEvent = EventManager.activeEvent(in: modelContext)
+        let previewEvent = viewModel.phase == .idle ? activeEvent : viewModel.recordingEvent
+
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -40,7 +39,7 @@ struct CaptureView: View {
                     .tint(.white)
                     .foregroundStyle(.white)
             default:
-                CameraPreviewView(engine: engine)
+                CapturePreviewView(engine: engine, event: previewEvent, storage: viewModel.storage)
                     .ignoresSafeArea()
             }
 
@@ -118,7 +117,7 @@ struct CaptureView: View {
             closeShotModeEditor()
             viewModel.refreshActivityConfiguration()
         }
-        .onChange(of: activeEventRevision) { _, _ in
+        .onChange(of: activeEvent?.updatedAt) { _, _ in
             viewModel.refreshActivityConfiguration()
         }
         .navigationDestination(item: $editingClip) { clip in

@@ -42,7 +42,7 @@ struct GuestModeView: View {
     private func content(_ viewModel: GuestFlowViewModel) -> some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            CameraPreviewView(engine: cameraEngine)
+            CapturePreviewView(engine: cameraEngine, event: event, storage: storage)
                 .ignoresSafeArea()
 
             switch viewModel.phase {

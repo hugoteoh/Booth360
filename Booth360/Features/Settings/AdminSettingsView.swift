@@ -16,9 +16,19 @@ struct AdminSettingsView: View {
     @State private var profile = AccountStore.load()
     @State private var message: String?
     @State private var externalWall = ExternalWallController.shared
+    @AppStorage(CapturePreviewSettings.preferenceKey)
+    private var showsOverlayInCapturePreview = CapturePreviewSettings.defaultShowsOverlayInCapturePreview
 
     var body: some View {
         Form {
+            Section {
+                Toggle("拍摄预览显示活动边框", isOn: $showsOverlayInCapturePreview)
+            } header: {
+                Text("拍摄预览")
+            } footer: {
+                Text("预览当前活动启用的边框，便于构图。成片边框由活动模板设置。")
+            }
+
             Section {
                 HStack {
                     Text("管理员 PIN")
