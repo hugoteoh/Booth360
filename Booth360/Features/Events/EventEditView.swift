@@ -12,6 +12,8 @@ struct EventEditView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(UploadQueue.self) private var uploadQueue
+    @Environment(EventCloudSync.self) private var eventCloudSync
+    @State private var didAppear = false
     @State private var logoPickerItem: PhotosPickerItem?
     @State private var backgroundPickerItem: PhotosPickerItem?
     @State private var overlayPickerItem: PhotosPickerItem?
@@ -39,6 +41,13 @@ struct EventEditView: View {
         let config = COSConfig.load()
         guard config.isComplete else { return nil }
         return "https://\(config.publicHost)/booth360/wall/\(event.id.uuidString.lowercased())"
+    }
+
+    /// 本活动的 AI 360 实时分屏大屏地址（开启 AI 时自动左 4 真人 + 右 4 AI 分屏）。
+    private var aiWallURL: String? {
+        let config = COSConfig.load()
+        guard config.isComplete, config.hasCustomDomain else { return nil }
+        return "https://\(config.publicHost)/booth360/ai-api/wall/?event=\(event.id.uuidString.lowercased())"
     }
 
     var body: some View {
@@ -129,7 +138,12 @@ struct EventEditView: View {
             }
             if let base = cloudBase {
                 Section {
-                    LabeledContent("大屏", value: "\(base)/index.html")
+                    if let aiWall = aiWallURL {
+                        LabeledContent("实时大屏（支持 AI 分屏）", value: aiWall)
+                            .textSelection(.enabled)
+                            .font(.caption)
+                    }
+                    LabeledContent("传统大屏", value: "\(base)/index.html")
                         .textSelection(.enabled)
                         .font(.caption)
                     LabeledContent("视频总览", value: "\(base)/gallery.html")
@@ -138,7 +152,7 @@ struct EventEditView: View {
                 } header: {
                     Text("本活动云端链接（长按可复制）")
                 } footer: {
-                    Text("每场活动的链接独立且永久，互不覆盖，可直接发给客户。页内视频链接 7 天有效，App 每次上传/刷新自动续期。")
+                    Text("每场活动的链接独立且永久，互不覆盖。实时大屏在开启 AI 360 时自动切换左右 4+4 分屏，未开启 AI 时保持 8 格真人。")
                 }
             }
         }
@@ -151,14 +165,29 @@ struct EventEditView: View {
                 modes[0].enabled = true
             }
             shotModesDraft = modes
+            didAppear = true
+        }
+        .onChange(of: event.name) { _, _ in
+            if didAppear { eventCloudSync.schedulePush(event: event, context: modelContext) }
+        }
+        .onChange(of: event.autoReturnSeconds) { _, _ in
+            if didAppear { eventCloudSync.schedulePush(event: event, context: modelContext) }
+        }
+        .onChange(of: event.motionTriggerEnabled) { _, _ in
+            if didAppear { eventCloudSync.schedulePush(event: event, context: modelContext) }
+        }
+        .onChange(of: event.turntableSpinEnabled) { _, _ in
+            if didAppear { eventCloudSync.schedulePush(event: event, context: modelContext) }
         }
         .onChange(of: effectDraft) { _, newValue in
             event.effectSettings = newValue
             try? modelContext.save()
+            if didAppear { eventCloudSync.schedulePush(event: event, context: modelContext) }
         }
         .onChange(of: shotModesDraft) { _, newValue in
             event.shotModes = newValue
             try? modelContext.save()
+            if didAppear { eventCloudSync.schedulePush(event: event, context: modelContext) }
         }
         .onChange(of: logoPickerItem) { _, item in importImage(item, kind: .logo) }
         .onChange(of: backgroundPickerItem) { _, item in importImage(item, kind: .background) }
@@ -189,6 +218,7 @@ struct EventEditView: View {
                     Task {
                         do {
                             try await uploadQueue.setAIEnabled(enabled, for: event)
+                            eventCloudSync.schedulePush(event: event, context: modelContext, immediate: true)
                         } catch {
                             let operation = enabled ? "开启" : "关闭"
                             let status: String
@@ -203,6 +233,19 @@ struct EventEditView: View {
                 }
             ))
             .disabled(isAIGatePublishing || !canPublishAIGate)
+            if isAIEnabled {
+                NavigationLink {
+                    AIThemePickerView(event: event)
+                } label: {
+                    HStack {
+                        Text("可选 AI 风格")
+                        Spacer()
+                        Text(aiThemesSummary)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(isAIGatePublishing || !canPublishAIGate)
+            }
             if isAIGatePublishing {
                 ProgressView("正在同步活动设置")
             }
@@ -210,11 +253,18 @@ struct EventEditView: View {
             Text("AI 卡点变身")
         } footer: {
             if canPublishAIGate {
-                Text("开启后，嘉宾可在扫码页面申请生成 AI 版，原版视频可以照常保存。")
+                Text("开启后，嘉宾可在扫码页面申请生成 AI 版，原版视频可以照常保存；可点「可选 AI 风格」为本场活动单独挑选显示的风格。")
             } else {
                 Text("需要联网并配置腾讯云 COS 上传才能同步此设置。")
             }
         }
+    }
+
+    private var aiThemesSummary: String {
+        if let custom = event.aiThemeIDs {
+            return "已选 \(custom.count) 个"
+        }
+        return "跟随默认"
     }
 
     private func shotModeSettingsRow(at index: Int) -> some View {
@@ -312,6 +362,7 @@ struct EventEditView: View {
                 _ = try manager.importAsset(data: data, kind: kind, into: event)
                 if kind == .overlay { syncDraftToggles() }
                 try? modelContext.save()
+                eventCloudSync.schedulePush(event: event, context: modelContext, immediate: true)
             } catch {
                 errorMessage = "导入失败：\(error.localizedDescription)"
             }
@@ -357,6 +408,7 @@ struct EventEditView: View {
         case .logo, .background: break
         }
         try? modelContext.save()
+        eventCloudSync.schedulePush(event: event, context: modelContext, immediate: true)
     }
 
     private func importFile(_ result: Result<URL, Error>, kind: EventManager.AssetKind) {
@@ -368,6 +420,7 @@ struct EventEditView: View {
                 _ = try manager.importAsset(from: url, kind: kind, into: event)
                 syncDraftToggles()
                 try? modelContext.save()
+                eventCloudSync.schedulePush(event: event, context: modelContext, immediate: true)
             } catch {
                 errorMessage = "导入失败：\(error.localizedDescription)"
             }

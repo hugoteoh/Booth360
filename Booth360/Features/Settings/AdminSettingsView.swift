@@ -7,9 +7,11 @@ struct AdminSettingsView: View {
     let cameraEngine: CameraEngine
     let onLaunchGuestMode: (EventTemplate) -> Void
 
+    @Environment(\.modelContext) private var modelContext
     @Environment(SystemStatusMonitor.self) private var monitor
     @Environment(LANControlServer.self) private var lanServer
     @Environment(UploadQueue.self) private var uploadQueue
+    @Environment(EventCloudSync.self) private var eventCloudSync
     @State private var pin = PINPadView.storedPIN
     @State private var uploadMode = UploadMode.current
     @State private var cosConfig = COSConfig.load()
@@ -82,7 +84,8 @@ struct AdminSettingsView: View {
                         cosConfig.save()
                         if cosConfig.isComplete {
                             uploadQueue.enqueueAllPending()
-                            message = "已保存。所有未上传的成品已自动排入上传队列。"
+                            Task { await eventCloudSync.syncAll(context: modelContext, force: true) }
+                            message = "已保存。未上传成品已排队，并正在自动从云端同步全部活动与素材。"
                         } else {
                             message = "已保存，但配置不完整，上传会失败。"
                         }
@@ -95,6 +98,10 @@ struct AdminSettingsView: View {
                        let wallURL = CloudWallPublisher.pageURLString {
                         LabeledContent("云端大屏地址", value: wallURL)
                             .textSelection(.enabled)
+                        if cosConfig.hasCustomDomain {
+                            LabeledContent("AI 360 分屏大屏", value: "https://\(cosConfig.publicHost)/booth360/ai-api/wall/")
+                                .textSelection(.enabled)
+                        }
                     }
                 }
             } header: {
@@ -153,7 +160,7 @@ struct AdminSettingsView: View {
             } header: {
                 Text("运营信息")
             } footer: {
-                Text("多设备账号与云端同步需要配套后端，规划在后续版本。")
+                Text("多台手机配置相同腾讯云 COS 后，所有活动参数、边框、Logo、音乐与 AI 风格会自动静默双向同步。")
             }
 
             Section("系统状态") {

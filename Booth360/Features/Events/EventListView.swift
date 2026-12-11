@@ -11,6 +11,7 @@ struct EventListView: View {
     @Query(sort: \EventTemplate.updatedAt, order: .reverse) private var events: [EventTemplate]
     @Environment(\.modelContext) private var modelContext
     @Environment(UploadQueue.self) private var uploadQueue
+    @Environment(EventCloudSync.self) private var eventCloudSync
     @State private var activeEventID: UUID? = EventManager.activeEventID
     /// 编辑页改为程序化跳转，避免 NavigationLink 内嵌 ▶ 按钮导致
     /// push 与 fullScreenCover 同时触发把界面卡死（黑屏）。
@@ -28,24 +29,64 @@ struct EventListView: View {
                 ContentUnavailableView {
                     Label("还没有活动", systemImage: "party.popper")
                 } description: {
-                    Text("活动保存品牌素材、拍摄与效果参数，\n嘉宾模式按活动配置运行。")
+                    if eventCloudSync.isSyncing {
+                        Text("正在自动从云端同步已有活动、边框与音乐…")
+                    } else {
+                        Text("活动保存品牌素材、拍摄与效果参数，\n配置相同腾讯云 COS 后会自动同步其他手机的活动。")
+                    }
                 } actions: {
-                    Button("新建活动") { createEvent() }
-                        .buttonStyle(.borderedProminent)
+                    if eventCloudSync.isSyncing {
+                        ProgressView()
+                    } else {
+                        Button("新建活动") { createEvent() }
+                            .buttonStyle(.borderedProminent)
+                        if COSConfig.load().isComplete {
+                            Button("立即检查云端同步") {
+                                Task {
+                                    await eventCloudSync.syncAll(context: modelContext, force: true)
+                                    activeEventID = EventManager.activeEventID
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
                 }
             } else {
                 List {
-                    ForEach(events) { event in
-                        eventRow(event)
+                    Section {
+                        ForEach(events) { event in
+                            eventRow(event)
+                        }
+                        .onDelete { indexSet in
+                            if let index = indexSet.first { pendingDeleteEvent = events[index] }
+                        }
+                    } footer: {
+                        if COSConfig.load().isComplete {
+                            HStack(spacing: 6) {
+                                if eventCloudSync.isSyncing {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: eventCloudSync.lastError == nil
+                                          ? "checkmark.icloud" : "exclamationmark.icloud")
+                                }
+                                Text(eventCloudSync.lastError ?? eventCloudSync.statusMessage ?? "已开启多设备自动云端同步（下拉可立即刷新）")
+                            }
+                            .font(.caption)
+                        }
                     }
-                    .onDelete { indexSet in
-                        if let index = indexSet.first { pendingDeleteEvent = events[index] }
-                    }
+                }
+                .refreshable {
+                    await eventCloudSync.syncAll(context: modelContext, force: true)
+                    activeEventID = EventManager.activeEventID
                 }
                 .environment(\.editMode, $editMode)
             }
         }
         .navigationTitle("活动")
+        .task {
+            await eventCloudSync.syncAll(context: modelContext)
+            activeEventID = EventManager.activeEventID
+        }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !events.isEmpty {
@@ -109,6 +150,7 @@ struct EventListView: View {
         manager.delete(event, in: modelContext)
         activeEventID = EventManager.activeEventID
         uploadQueue.republishWall()
+        Task { await eventCloudSync.markDeleted(eventID: eventID) }
     }
 
     private func eventRow(_ event: EventTemplate) -> some View {
@@ -153,7 +195,8 @@ struct EventListView: View {
                 Label("删除", systemImage: "trash")
             }
             Button {
-                manager.duplicate(event, in: modelContext)
+                let copy = manager.duplicate(event, in: modelContext)
+                eventCloudSync.schedulePush(event: copy, context: modelContext, immediate: true)
             } label: {
                 Label("复制", systemImage: "doc.on.doc")
             }
@@ -171,7 +214,8 @@ struct EventListView: View {
                 Label("设为当前", systemImage: "checkmark.circle")
             }
             Button {
-                manager.duplicate(event, in: modelContext)
+                let copy = manager.duplicate(event, in: modelContext)
+                eventCloudSync.schedulePush(event: copy, context: modelContext, immediate: true)
             } label: {
                 Label("复制", systemImage: "doc.on.doc")
             }
@@ -188,11 +232,12 @@ struct EventListView: View {
         EventManager.activeEventID = event.id
         activeEventID = event.id
         uploadQueue.republishWall()
+        eventCloudSync.syncActiveEvent(event.id)
     }
 
     private func createEvent() {
         let event = manager.createEvent(named: "活动 \(events.count + 1)", in: modelContext)
         activeEventID = EventManager.activeEventID
-        _ = event
+        eventCloudSync.schedulePush(event: event, context: modelContext, immediate: true)
     }
 }

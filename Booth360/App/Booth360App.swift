@@ -8,6 +8,7 @@ struct Booth360App: App {
     private let container: ModelContainer
     @State private var captureViewModel: CaptureViewModel
     @State private var uploadQueue: UploadQueue
+    @State private var eventCloudSync: EventCloudSync
     @State private var systemMonitor: SystemStatusMonitor
     @State private var remoteHub = RemoteControlHub()
     @State private var lanServer = LANControlServer()
@@ -38,6 +39,7 @@ struct Booth360App: App {
             modelContext: container.mainContext,
             storage: storage
         ))
+        _eventCloudSync = State(initialValue: EventCloudSync(storage: storage))
         _systemMonitor = State(initialValue: SystemStatusMonitor(storage: storage))
     }
 
@@ -47,6 +49,7 @@ struct Booth360App: App {
                 viewModel: captureViewModel,
                 storage: storage,
                 uploadQueue: uploadQueue,
+                eventCloudSync: eventCloudSync,
                 systemMonitor: systemMonitor,
                 remoteHub: remoteHub,
                 lanServer: lanServer,

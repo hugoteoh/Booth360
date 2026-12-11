@@ -132,7 +132,15 @@ final class UploadTests: XCTestCase {
             let eventJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: eventData) as? [String: Any])
             XCTAssertEqual(eventJSON["schema"] as? Int, 1)
             XCTAssertEqual(eventJSON["enabled"] as? Bool, enabled)
+            XCTAssertNil(eventJSON["themeIds"])
         }
+
+        let customGate = AICloudMetadata.EventGate(enabled: true, themeIds: ["anime_shonen", "golf_female"])
+        let customData = try JSONEncoder().encode(customGate)
+        let customJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: customData) as? [String: Any])
+        XCTAssertEqual(customJSON["schema"] as? Int, 1)
+        XCTAssertEqual(customJSON["enabled"] as? Bool, true)
+        XCTAssertEqual(customJSON["themeIds"] as? [String], ["anime_shonen", "golf_female"])
     }
 
     func testAIBackfillOnlyRecognizesOriginalsInConfiguredCOS() {

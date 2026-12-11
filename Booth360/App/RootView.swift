@@ -7,6 +7,7 @@ struct RootView: View {
     let viewModel: CaptureViewModel
     let storage: FileStorageService
     let uploadQueue: UploadQueue
+    let eventCloudSync: EventCloudSync
     let systemMonitor: SystemStatusMonitor
     let remoteHub: RemoteControlHub
     let lanServer: LANControlServer
@@ -35,6 +36,7 @@ struct RootView: View {
             }
         }
         .environment(uploadQueue)
+        .environment(eventCloudSync)
         .environment(systemMonitor)
         .environment(remoteHub)
         .environment(lanServer)
@@ -57,12 +59,17 @@ struct RootView: View {
             if LANControlServer.autoStartEnabled { lanServer.start() }
             // 兜底：为“文件在、记录丢”的孤儿视频补建数据库记录
             await LibraryReconciler.reconcile(storage: storage, context: modelContext)
+            // 启动即自动与云端 COS 双向同步活动配置与素材（新手机打开自动拉取，旧手机自动补传）
+            await eventCloudSync.syncAll(context: modelContext, force: true)
         }
-        // 回到前台时若服务器被系统挂起断掉，自动恢复
+        // 回到前台时若服务器被系统挂起断掉，自动恢复；并自动检查云端活动同步
         .onChange(of: scenePhase) { _, phase in
             ExternalWallController.shared.setMainSceneActive(phase == .active)
-            if phase == .active, LANControlServer.autoStartEnabled, !lanServer.isRunning {
-                lanServer.start()
+            if phase == .active {
+                if LANControlServer.autoStartEnabled, !lanServer.isRunning {
+                    lanServer.start()
+                }
+                Task { await eventCloudSync.syncAll(context: modelContext) }
             }
         }
         .onChange(of: viewModel.isBusy) { _, _ in

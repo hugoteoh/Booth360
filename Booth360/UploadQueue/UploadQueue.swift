@@ -212,13 +212,14 @@ final class UploadQueue {
 
     func setAIEnabled(_ enabled: Bool, for event: EventTemplate) async throws {
         let eventID = event.id
+        let themeIDs = event.aiThemeIDs
         let config = COSConfig.load()
         guard config.isComplete, !enabled || UploadMode.current == .cos else {
             throw UploadError.notConfigured
         }
         guard publishingAIEventIDs.insert(eventID).inserted else { return }
         defer { publishingAIEventIDs.remove(eventID) }
-        try await AICloudMetadata.putEvent(eventID, enabled: enabled, config: config)
+        try await AICloudMetadata.putEvent(eventID, enabled: enabled, themeIDs: themeIDs, config: config)
         guard !event.isDeleted, event.modelContext != nil else {
             Self.deleteRemoteObjects([AICloudMetadata.eventKey(eventID)], config: config)
             return
@@ -226,6 +227,21 @@ final class UploadQueue {
         event.aiEnabledCOSHost = enabled ? config.host : nil
         try modelContext.save()
         syncAISources()
+    }
+
+    func setAIThemeIDs(_ themeIDs: [String]?, for event: EventTemplate) async throws {
+        let eventID = event.id
+        let config = COSConfig.load()
+        guard config.isComplete else {
+            throw UploadError.notConfigured
+        }
+        guard publishingAIEventIDs.insert(eventID).inserted else { return }
+        defer { publishingAIEventIDs.remove(eventID) }
+        let enabled = event.aiEnabledCOSHost == config.host
+        try await AICloudMetadata.putEvent(eventID, enabled: enabled, themeIDs: themeIDs, config: config)
+        guard !event.isDeleted, event.modelContext != nil else { return }
+        event.aiThemeIDs = themeIDs
+        try modelContext.save()
     }
 
     /// Independent of the normal upload queue. A failed metadata write can never invalidate its QR.

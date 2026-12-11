@@ -17,6 +17,8 @@ final class EventTemplate {
     var autoReturnSeconds: Int
     /// 当前已发布开启 AI 的 COS 桶域名。旧活动及新活动默认关闭。
     var aiEnabledCOSHost: String?
+    /// 本活动单独挑选的 AI 风格 ID 列表（JSON 编码的 [String]；nil = 跟随云端全局默认）。
+    var aiThemeIDsData: Data?
 
     // 素材（活动目录内文件名）
     var logoFileName: String?
@@ -74,6 +76,22 @@ final class EventTemplate {
 }
 
 extension EventTemplate {
+    /// 本活动单独挑选的 AI 风格 ID 列表（nil = 跟随云端全局默认）。
+    var aiThemeIDs: [String]? {
+        get {
+            guard let data = aiThemeIDsData else { return nil }
+            return try? JSONDecoder().decode([String].self, from: data)
+        }
+        set {
+            if let ids = newValue {
+                aiThemeIDsData = try? JSONEncoder().encode(ids)
+            } else {
+                aiThemeIDsData = nil
+            }
+            updatedAt = Date()
+        }
+    }
+
     /// 解码失败回落到默认值，保证旧数据/坏数据不崩。
     var effectSettings: EffectSettings {
         get { (try? JSONDecoder().decode(EffectSettings.self, from: effectSettingsData)) ?? EffectSettings() }
