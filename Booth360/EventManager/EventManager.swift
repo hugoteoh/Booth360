@@ -57,6 +57,8 @@ struct EventManager {
     func createEvent(named name: String, in context: ModelContext) -> EventTemplate {
         let event = EventTemplate(name: name)
         context.insert(event)
+        // 新建活动默认带内置推荐背景音乐（music 2.mp3），活动内随时可更换或取消。
+        _ = try? applyBuiltInMusic(BuiltInMusicLibrary.defaultTrack, to: event)
         try? context.save()
         if Self.activeEventID == nil { Self.activeEventID = event.id }
         AppLogger.storage.info("创建活动: \(name, privacy: .public)")
@@ -128,6 +130,28 @@ struct EventManager {
         try FileManager.default.copyItem(at: sourceURL, to: destination)
         apply(fileName: fileName, kind: kind, to: event)
         if kind == .music { event.musicDisplayName = sourceURL.lastPathComponent }
+        return fileName
+    }
+
+    /// 选用内置背景音乐并自动开启背景音乐开关。
+    @discardableResult
+    func applyBuiltInMusic(_ track: BuiltInMusicTrack, to event: EventTemplate) throws -> String {
+        guard let sourceURL = track.bundleURL() else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        try ensureFolder(for: event)
+        if let oldName = event.musicFileName {
+            try? FileManager.default.removeItem(at: assetURL(event: event, fileName: oldName))
+        }
+        let fileName = AssetKind.music.fileName(originalExtension: track.fileExtension)
+        let destination = assetURL(event: event, fileName: fileName)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.copyItem(at: sourceURL, to: destination)
+        apply(fileName: fileName, kind: .music, to: event)
+        event.musicDisplayName = track.displayName
+        var fx = event.effectSettings
+        fx.musicEnabled = true
+        event.effectSettings = fx
         return fileName
     }
 

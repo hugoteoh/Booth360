@@ -165,4 +165,35 @@ final class EventPersistenceTests: XCTestCase {
         XCTAssertEqual(event.musicDisplayName, "我的歌.mp3")
         XCTAssertNotNil(manager.musicURL(event: event))
     }
+
+    func testBuiltInMusicLibraryDefaultsToMusic2AndCanBeSwitchedOrCanceled() throws {
+        XCTAssertEqual(BuiltInMusicLibrary.allTracks.map(\.displayName), ["music 1.mp3", "music 2.mp3", "music 3.mp3"])
+        XCTAssertEqual(BuiltInMusicLibrary.defaultTrack.displayName, "music 2.mp3")
+        for track in BuiltInMusicLibrary.allTracks {
+            XCTAssertNotNil(track.bundleURL(), "安装包中必须内置 \(track.displayName)")
+        }
+
+        // 新建活动默认自动选用 music 2.mp3 并开启背景音乐
+        let event = manager.createEvent(named: "默认音乐活动", in: context)
+        XCTAssertEqual(event.musicFileName, "music.mp3")
+        XCTAssertEqual(event.musicDisplayName, "music 2.mp3")
+        XCTAssertTrue(event.effectSettings.musicEnabled)
+        XCTAssertNotNil(manager.musicURL(event: event))
+
+        // 可切换为内置 music 3.mp3
+        let track3 = try XCTUnwrap(BuiltInMusicLibrary.allTracks.first(where: { $0.displayName == "music 3.mp3" }))
+        _ = try manager.applyBuiltInMusic(track3, to: event)
+        XCTAssertEqual(event.musicDisplayName, "music 3.mp3")
+        XCTAssertTrue(event.effectSettings.musicEnabled)
+
+        // 可在活动内取消背景音乐
+        manager.removeAsset(kind: .music, from: event)
+        var fx = event.effectSettings
+        fx.musicEnabled = false
+        event.effectSettings = fx
+        XCTAssertNil(event.musicFileName)
+        XCTAssertNil(event.musicDisplayName)
+        XCTAssertFalse(event.effectSettings.musicEnabled)
+        XCTAssertNil(manager.musicURL(event: event))
+    }
 }

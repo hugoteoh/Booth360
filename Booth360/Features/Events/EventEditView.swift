@@ -67,7 +67,29 @@ struct EventEditView: View {
                                item: $backgroundPickerItem, kind: .background)
                 assetPickerRow(title: "Overlay（透明 PNG）", fileName: event.overlayFileName,
                                item: $overlayPickerItem, kind: .overlay)
-                fileAssetRow(title: "背景音乐", value: event.musicDisplayName, kind: .music)
+                NavigationLink {
+                    MusicPickerView(event: event, storage: storage) { enabled in
+                        effectDraft.musicEnabled = enabled
+                    }
+                } label: {
+                    HStack {
+                        Text("背景音乐")
+                        Spacer()
+                        Text(event.musicDisplayName ?? "未设置")
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .contextMenu {
+                    if event.musicFileName != nil {
+                        Button(role: .destructive) {
+                            removeAsset(.music)
+                        } label: {
+                            Label("取消背景音乐", systemImage: "trash")
+                        }
+                    }
+                }
                 fileAssetRow(title: "动态 Overlay（透明 HEVC 视频）",
                              value: event.overlayVideoFileName, kind: .overlayVideo)
                 fileAssetRow(title: "片头视频（Intro）", value: event.introFileName, kind: .intro)
