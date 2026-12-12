@@ -114,9 +114,10 @@ final class EventCloudSyncTests: XCTestCase {
         let overlayBytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03])
         _ = try managerA.importAsset(data: overlayBytes, kind: .overlay, into: eventA)
 
-        let musicTmp = phoneA.storage.url(for: .temp).appendingPathComponent("theme.m4a")
+        let musicTmp = FileManager.default.temporaryDirectory.appendingPathComponent("theme-\(UUID().uuidString).m4a")
         let musicBytes = Data("FAKE_M4A_AUDIO_STREAM_DATA".utf8)
         try musicBytes.write(to: musicTmp)
+        defer { try? FileManager.default.removeItem(at: musicTmp) }
         _ = try managerA.importAsset(from: musicTmp, kind: .music, into: eventA)
 
         var fx = eventA.effectSettings
