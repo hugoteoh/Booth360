@@ -250,7 +250,7 @@ final class EventCloudSync {
                 let local = localByID[uuid]
 
                 if let deletedAt = entry.deletedAt {
-                    if let local, deletedAt > local.updatedAt.timeIntervalSince1970 + 1.0,
+                    if let local, deletedAt >= local.updatedAt.timeIntervalSince1970 - 0.001,
                        !hasLocalRenders(eventID: uuid, in: context) {
                         EventManager(storage: storage).delete(local, in: context)
                         localByID.removeValue(forKey: uuid)

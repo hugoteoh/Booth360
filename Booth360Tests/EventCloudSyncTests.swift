@@ -155,7 +155,7 @@ final class EventCloudSyncTests: XCTestCase {
         XCTAssertTrue(eventB.turntableSpinEnabled)
         XCTAssertEqual(eventB.aiEnabledCOSHost, eventA.aiEnabledCOSHost)
         XCTAssertEqual(eventB.aiThemeIDs, ["anime_shonen", "cyber_crystal", "golf_female"])
-        XCTAssertEqual(eventB.musicDisplayName, "theme.m4a")
+        XCTAssertEqual(eventB.musicDisplayName, musicTmp.lastPathComponent)
         XCTAssertEqual(EventManager.activeEventID, eventA.id, "新手机首次同步后应自动选中当前活动")
 
         // 校验本地落地的边框与音乐二进制完全一致
