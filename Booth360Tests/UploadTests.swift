@@ -199,4 +199,16 @@ final class UploadTests: XCTestCase {
         try context.save()
         XCTAssertNil(queue.nextAISource(config: active))
     }
+
+    func testEventAIThemeOrderPreservedInTemplateAndGatePayload() throws {
+        let customOrder = ["golf_female", "toon3d_cute", "cyber_crystal", "anime_shonen"]
+        let event = EventTemplate(name: "排序测试活动")
+        event.aiThemeIDs = customOrder
+        XCTAssertEqual(event.aiThemeIDs, customOrder)
+
+        let gate = AICloudMetadata.EventGate(enabled: true, themeIds: event.aiThemeIDs)
+        let encoded = try JSONEncoder().encode(gate)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(json["themeIds"] as? [String], customOrder)
+    }
 }

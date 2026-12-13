@@ -275,7 +275,7 @@ struct EventEditView: View {
             Text("AI 卡点变身")
         } footer: {
             if canPublishAIGate {
-                Text("开启后，嘉宾可在扫码页面申请生成 AI 版，原版视频可以照常保存；可点「可选 AI 风格」为本场活动单独挑选显示的风格。")
+                Text("开启后，嘉宾可在扫码页面申请生成 AI 版，原版视频可以照常保存；可点「可选 AI 风格」为本场活动单独挑选并排序风格，扫码后将按此顺序展示。")
             } else {
                 Text("需要联网并配置腾讯云 COS 上传才能同步此设置。")
             }
