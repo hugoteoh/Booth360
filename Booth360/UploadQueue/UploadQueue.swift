@@ -278,17 +278,19 @@ final class UploadQueue {
         }
     }
 
-    private func nextAISource(config: COSConfig) -> RenderedVideo? {
-        let host: String? = config.host
+    func nextAISource(config: COSConfig) -> RenderedVideo? {
+        // 注意：不能在 SwiftData #Predicate 里写 `$0.aiSourceCOSHost != host`——
+        // SQLite 中 `NULL != 'xxx'` 求值为 FALSE，会导致所有从未同步过的新视频被永久漏掉！
         let descriptor = FetchDescriptor<RenderedVideo>(
             predicate: #Predicate {
-                $0.uploadStateRawValue == "done" && $0.eventID != nil && $0.aiSourceCOSHost != host
+                $0.uploadStateRawValue == "done" && $0.eventID != nil
             },
             sortBy: [SortDescriptor(\RenderedVideo.createdAt, order: .reverse)]
         )
         return (try? modelContext.fetch(descriptor))?.first { render in
-            AICloudMetadata.isUploadedToCOS(render.remoteURLString, videoID: render.id,
-                                            fileName: render.fileName, config: config)
+            render.aiSourceCOSHost != config.host
+                && AICloudMetadata.isUploadedToCOS(render.remoteURLString, videoID: render.id,
+                                                   fileName: render.fileName, config: config)
         }
     }
 

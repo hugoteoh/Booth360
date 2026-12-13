@@ -314,10 +314,13 @@ private struct ResultOverlay: View {
                     .foregroundStyle(.white)
                     .padding(.top, 20)
 
-                VideoPlayer(player: viewModel.resultPlayer)
-                    .aspectRatio(9.0 / 16.0, contentMode: .fit)
-                    .frame(maxHeight: 460)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                if let videoURL = viewModel.resultVideoURL {
+                    LoopingVideoPlayerView(url: videoURL)
+                        .id(videoURL)
+                        .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                        .frame(maxHeight: 460)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
 
                 decisionHint
 

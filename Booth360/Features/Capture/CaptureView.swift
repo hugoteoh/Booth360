@@ -519,9 +519,6 @@ private struct CaptureReviewSheet: View {
     let onRetake: () -> Void
     let onDone: () -> Void
 
-    @State private var player: AVPlayer?
-    @State private var loopObserver: NSObjectProtocol?
-
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -531,7 +528,8 @@ private struct CaptureReviewSheet: View {
                     .foregroundStyle(.white)
                     .padding(.top, 18)
 
-                VideoPlayer(player: player)
+                LoopingVideoPlayerView(url: review.videoURL)
+                    .id(review.id)
                     .aspectRatio(9.0 / 16.0, contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -563,28 +561,6 @@ private struct CaptureReviewSheet: View {
                 }
                 .padding(.bottom, 24)
             }
-        }
-        .onAppear {
-            let player = AVPlayer(playerItem: review.playerItem)
-            player.allowsExternalPlayback = false
-            player.usesExternalPlaybackWhileExternalScreenIsActive = false
-            self.player = player
-            loopObserver = NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime,
-                object: review.playerItem,
-                queue: .main
-            ) { _ in
-                player.seek(to: .zero)
-                player.play()
-            }
-            player.play()
-        }
-        .onDisappear {
-            player?.pause()
-            if let loopObserver {
-                NotificationCenter.default.removeObserver(loopObserver)
-            }
-            loopObserver = nil
         }
     }
 }

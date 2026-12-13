@@ -7,8 +7,6 @@ struct ResultPlayerSheet: View {
     let onSaveToPhotos: (URL) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var player: AVPlayer?
-    @State private var loopObserver: NSObjectProtocol?
     @State private var didSave = false
 
     var body: some View {
@@ -21,9 +19,17 @@ struct ResultPlayerSheet: View {
             }
             .padding()
 
-            VideoPlayer(player: player)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black)
+            Group {
+                if let url = presentation.exportedURL {
+                    LoopingVideoPlayerView(url: url)
+                        .id(url)
+                } else {
+                    LoopingVideoPlayerView(playerItem: presentation.playerItem)
+                        .id(presentation.id)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
 
             if let note = presentation.note {
                 Text(note)
@@ -54,31 +60,5 @@ struct ResultPlayerSheet: View {
                 .padding()
             }
         }
-        .onAppear { startPlayback() }
-        .onDisappear { stopPlayback() }
-    }
-
-    private func startPlayback() {
-        let player = AVPlayer(playerItem: presentation.playerItem)
-        player.allowsExternalPlayback = false
-        player.usesExternalPlaybackWhileExternalScreenIsActive = false
-        self.player = player
-        loopObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: presentation.playerItem,
-            queue: .main
-        ) { _ in
-            player.seek(to: .zero)
-            player.play()
-        }
-        player.play()
-    }
-
-    private func stopPlayback() {
-        player?.pause()
-        if let loopObserver {
-            NotificationCenter.default.removeObserver(loopObserver)
-        }
-        loopObserver = nil
     }
 }

@@ -13,7 +13,6 @@ struct RenderDetailView: View {
     @Environment(UploadQueue.self) private var uploadQueue
     @Environment(\.dismiss) private var dismiss
 
-    @State private var player: AVPlayer?
     @State private var showQRSheet = false
     @State private var showDeleteConfirm = false
     @State private var message: String?
@@ -31,21 +30,19 @@ struct RenderDetailView: View {
     var body: some View {
         List {
             Section {
-                // 固定容器 + 播放器自居中：避免 List 内 aspectRatio 首次布局把视频锚到左侧的系统 bug
-                VideoPlayer(player: player)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 430)
-                    .background(Color.black)
-                    .listRowInsets(EdgeInsets())
-                    .onAppear {
-                        guard fileExists else { return }
-                        let player = AVPlayer(url: fileURL)
-                        player.allowsExternalPlayback = false
-                        player.usesExternalPlaybackWhileExternalScreenIsActive = false
-                        self.player = player
-                        player.play()
-                    }
-                    .onDisappear { player?.pause() }
+                if fileExists {
+                    LoopingVideoPlayerView(url: fileURL)
+                        .id(fileURL)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 430)
+                        .background(Color.black)
+                        .listRowInsets(EdgeInsets())
+                } else {
+                    Color.black
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 430)
+                        .listRowInsets(EdgeInsets())
+                }
             }
 
             Section("信息") {

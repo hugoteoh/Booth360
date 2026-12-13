@@ -30,7 +30,7 @@ final class GuestFlowViewModel {
     private(set) var phase: Phase = .welcome {
         didSet { phaseDidChange() }
     }
-    private(set) var resultPlayer: AVPlayer?
+    private(set) var resultVideoURL: URL?
     private(set) var currentRender: RenderedVideo?
     private(set) var autoReturnRemaining: Int = 0
     private(set) var selectedShotModeID: UUID
@@ -52,7 +52,6 @@ final class GuestFlowViewModel {
     @ObservationIgnored weak var turntable: TurntableService?
     @ObservationIgnored private var flowTask: Task<Void, Never>?
     @ObservationIgnored private var autoReturnTask: Task<Void, Never>?
-    @ObservationIgnored private var loopObserver: NSObjectProtocol?
 
     init(
         event: EventTemplate,
@@ -304,19 +303,7 @@ final class GuestFlowViewModel {
     // MARK: - 结果页
 
     private func startResultPlayback(url: URL) {
-        let player = AVPlayer(url: url)
-        player.allowsExternalPlayback = false
-        player.usesExternalPlaybackWhileExternalScreenIsActive = false
-        resultPlayer = player
-        loopObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: player.currentItem,
-            queue: .main
-        ) { _ in
-            player.seek(to: .zero)
-            player.play()
-        }
-        player.play()
+        resultVideoURL = url
     }
 
     private func startAutoReturnCountdown() {
@@ -343,12 +330,7 @@ final class GuestFlowViewModel {
     }
 
     private func cleanupResult() {
-        resultPlayer?.pause()
-        resultPlayer = nil
-        if let loopObserver {
-            NotificationCenter.default.removeObserver(loopObserver)
-        }
-        loopObserver = nil
+        resultVideoURL = nil
         currentRender = nil
     }
 }

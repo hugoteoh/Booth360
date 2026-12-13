@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import Booth360
 
 final class UploadTests: XCTestCase {
@@ -158,5 +159,43 @@ final class UploadTests: XCTestCase {
         XCTAssertFalse(matches("https://mock.booth360.local/download\(base)/original.mp4"))
         XCTAssertFalse(matches("https://other.cos.ap-shanghai.myqcloud.com\(base)/original.mp4"))
         XCTAssertFalse(matches("https://booth.example.org\(base)/another.mp4"))
+    }
+
+    @MainActor
+    func testNextAISourceFindsNewlyUploadedRenderWithNilCOSHost() throws {
+        let schema = Schema([SourceClip.self, RenderedVideo.self, EventTemplate.self])
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        )
+        let context = container.mainContext
+        let storage = FileStorageService(rootURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("booth360-test-\(UUID().uuidString)", isDirectory: true))
+        let queue = UploadQueue(modelContext: context, storage: storage)
+
+        var active = config
+        active.customDomain = "booth360.yanyanle.com"
+
+        let eventID = UUID()
+        let render = RenderedVideo(
+            fileName: "render_test.mp4",
+            durationSeconds: 10,
+            width: 1080,
+            height: 1920,
+            settingsSummary: "test",
+            eventID: eventID
+        )
+        render.uploadState = .done
+        render.remoteURLString = "https://booth360.yanyanle.com/booth360/\(render.id.uuidString.lowercased())/index.html"
+        render.aiSourceCOSHost = nil
+        context.insert(render)
+        try context.save()
+
+        let found = queue.nextAISource(config: active)
+        XCTAssertEqual(found?.id, render.id)
+
+        render.aiSourceCOSHost = active.host
+        try context.save()
+        XCTAssertNil(queue.nextAISource(config: active))
     }
 }

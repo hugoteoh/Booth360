@@ -171,6 +171,16 @@ final class CameraEngine {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
+        // 由应用统一管理 AVAudioSession（支持扬声器回放与后台混音），防止录制后预览黑屏/无声
+        session.automaticallyConfiguresApplicationAudioSession = false
+        let audioSession = AVAudioSession.sharedInstance()
+        try? audioSession.setCategory(
+            .playAndRecord,
+            mode: .default,
+            options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers]
+        )
+        try? audioSession.setActive(true)
+
         session.sessionPreset = .inputPriority
 
         // 替换视频输入

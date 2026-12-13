@@ -23,6 +23,7 @@ final class CaptureViewModel {
     /// 成片确认弹层（模板自动处理完成后弹出）。
     struct ReviewPresentation: Identifiable {
         let id = UUID()
+        let videoURL: URL
         let playerItem: AVPlayerItem
         let render: RenderedVideo
         let eventName: String
@@ -428,6 +429,7 @@ final class CaptureViewModel {
             modelContext.insert(render)
             try? modelContext.save()
             review = ReviewPresentation(
+                videoURL: result.outputURL,
                 playerItem: AVPlayerItem(url: result.outputURL),
                 render: render,
                 eventName: event.name
