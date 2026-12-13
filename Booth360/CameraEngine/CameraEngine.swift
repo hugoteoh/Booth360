@@ -65,6 +65,8 @@ final class CameraEngine {
     @ObservationIgnored private var recordingCompletion: ((Result<RecordedClipInfo, CameraError>) -> Void)?
     /// sessionQueue 上维护的“当前生效”快照，录制完成时用来生成 RecordedClipInfo。
     @ObservationIgnored private var activeSelection: (configuration: CameraConfiguration, format: FormatCandidate, frameRate: Double)?
+    /// 视频预览/作品库播放期间暂停采集会话的引用计数，避免占用硬解通道。
+    @ObservationIgnored private var playbackPauseCount = 0
 
     init() {
         setUpDelegateProxy()
@@ -362,6 +364,33 @@ final class CameraEngine {
         }
     }
 
+    /// 预览或作品库播放视频时暂停底层相机采集，释放硬件编解码管道与电量；离开时成对恢复。
+    func pauseForPlayback() {
+        sessionQueue.async { [self] in
+            playbackPauseCount += 1
+            if session.isRunning, !movieOutput.isRecording {
+                session.stopRunning()
+            }
+        }
+    }
+
+    func resumeAfterPlayback() {
+        sessionQueue.async { [self] in
+            playbackPauseCount = max(0, playbackPauseCount - 1)
+            guard playbackPauseCount == 0, videoDeviceInput != nil else { return }
+            if !session.isRunning {
+                session.startRunning()
+            }
+            let running = session.isRunning
+            Task { @MainActor in
+                guard running else { return }
+                if self.status != .recording {
+                    self.status = .running
+                }
+            }
+        }
+    }
+
     // MARK: - 录制回调
 
     private func setUpDelegateProxy() {
@@ -549,7 +578,7 @@ final class CameraEngine {
     /// 此时也必须把 status 从 interrupted 刷回 running，否则 UI 永远停在"已暂停"。
     private func resumeSessionIfNeeded() {
         sessionQueue.async { [self] in
-            guard videoDeviceInput != nil else { return }
+            guard videoDeviceInput != nil, playbackPauseCount == 0 else { return }
             if !session.isRunning {
                 session.startRunning()
             }

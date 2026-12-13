@@ -30,8 +30,10 @@ enum HexCommand {
 
 /// 常见转台主板的协议预设（UUID 组合）。指令字节因品牌而异，在设置页可改。
 enum TurntablePreset: String, CaseIterable, Identifiable {
-    /// 用户实机：「360 Controller_xxxx」底座（KT6368A 模块）——FFF0 服务，FFF1 无响应写+通知
+    /// 用户实机：「360 Controller_xxxx」底座（KT6368A / 新老 MWE 主板）——FFF0 服务，自动兼容 FFF1 与 FFF3
     case controller360
+    /// 新版 360 Controller（仅写 FFF3）
+    case controller360FFF3
     /// HM-10/BT05 系透传模块（大量国产转台用这个）
     case uartFFE0
     /// FFF0 系透传模块（写在 FFF2 的那一类）
@@ -45,7 +47,8 @@ enum TurntablePreset: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .controller360: return "360 Controller（FFF0 / FFF1）"
+        case .controller360: return "360 Controller（FFF0 / 自动 FFF1+FFF3）"
+        case .controller360FFF3: return "360 Controller（FFF0 / 仅 FFF3）"
         case .uartFFE0: return "通用 FFE0（HM-10 系）"
         case .uartFFF0: return "通用 FFF0（写 FFF2）"
         case .nordicUART: return "Nordic UART"
@@ -55,7 +58,7 @@ enum TurntablePreset: String, CaseIterable, Identifiable {
 
     var defaultServiceUUID: String {
         switch self {
-        case .controller360: return "FFF0"
+        case .controller360, .controller360FFF3: return "FFF0"
         case .uartFFE0: return "FFE0"
         case .uartFFF0: return "FFF0"
         case .nordicUART: return "6E400001-B5A3-F393-E0A9-E50E24DCCA9E"
@@ -66,6 +69,7 @@ enum TurntablePreset: String, CaseIterable, Identifiable {
     var defaultWriteUUID: String {
         switch self {
         case .controller360: return "FFF1"
+        case .controller360FFF3: return "FFF3"
         case .uartFFE0: return "FFE1"
         case .uartFFF0: return "FFF2"
         case .nordicUART: return "6E400002-B5A3-F393-E0A9-E50E24DCCA9E"
@@ -96,7 +100,7 @@ struct TurntableConfig: Equatable {
         preset == .custom ? customWriteUUID : preset.defaultWriteUUID
     }
     /// 该预设是否用 MWE 12 字节帧协议（否则用 startHex/stopHex 原始字节）。
-    var usesMWEFrame: Bool { preset == .controller360 }
+    var usesMWEFrame: Bool { preset == .controller360 || preset == .controller360FFF3 }
 
     private enum Key {
         static let preset = "booth360.turntable.preset"
@@ -214,6 +218,8 @@ final class TurntableService: NSObject {
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var writeCharacteristic: CBCharacteristic?
+    /// 新款 360 Controller 同时暴露 FFF1 + FFF3 时，默认预设同时写入 FFF3 兼容新老主板。
+    @ObservationIgnored private var secondaryWriteCharacteristic: CBCharacteristic?
 
     /// 首次使用（进入转台设置页/嘉宾模式需要时）才初始化蓝牙，避免一启动就弹权限框。
     func activate() {
@@ -255,6 +261,7 @@ final class TurntableService: NSObject {
         }
         peripheral = nil
         writeCharacteristic = nil
+        secondaryWriteCharacteristic = nil
         config.rememberedDeviceID = nil
         config.save()
         state = .idle
@@ -328,10 +335,15 @@ final class TurntableService: NSObject {
             lastError = "未连接转台或未找到可写特征"
             return
         }
-        // 360 Controller 的 FFF1 只支持无响应写；有 write 属性时才用带响应写
+        // 360 Controller 的 FFF1/FFF3 只支持无响应写；有 write 属性时才用带响应写
         let type: CBCharacteristicWriteType =
             characteristic.properties.contains(.write) ? .withResponse : .withoutResponse
         peripheral.writeValue(data, for: characteristic, type: type)
+        if let secondary = secondaryWriteCharacteristic, secondary.uuid != characteristic.uuid {
+            let secType: CBCharacteristicWriteType =
+                secondary.properties.contains(.write) ? .withResponse : .withoutResponse
+            peripheral.writeValue(data, for: secondary, type: secType)
+        }
         let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
         AppLogger.ui.info("转台\(label, privacy: .public)指令已发送: \(hex, privacy: .public)")
     }
@@ -347,6 +359,7 @@ final class TurntableService: NSObject {
         let wantedChar = config.writeUUID.uppercased()
         var fallback: CBCharacteristic?
         var exact: CBCharacteristic?
+        var fff3Char: CBCharacteristic?
 
         for service in peripheral.services ?? [] {
             for characteristic in service.characteristics ?? [] {
@@ -358,11 +371,18 @@ final class TurntableService: NSObject {
                    characteristic.uuid.uuidString.uppercased() == wantedChar {
                     exact = characteristic
                 }
+                if service.uuid.uuidString.uppercased() == "FFF0",
+                   characteristic.uuid.uuidString.uppercased() == "FFF3" {
+                    fff3Char = characteristic
+                }
             }
         }
         writeCharacteristic = exact ?? fallback
+        secondaryWriteCharacteristic = (config.preset == .controller360 && fff3Char?.uuid != writeCharacteristic?.uuid)
+            ? fff3Char : nil
         if let chosen = writeCharacteristic {
-            diagnostics.append("→ 写入目标: \(chosen.service?.uuid.uuidString ?? "?")/\(chosen.uuid.uuidString)\(exact == nil ? "（按第一个可写特征回退）" : "（精确匹配）")")
+            let extra = secondaryWriteCharacteristic != nil ? " + FFF3" : ""
+            diagnostics.append("→ 写入目标: \(chosen.service?.uuid.uuidString ?? "?")/\(chosen.uuid.uuidString)\(extra)\(exact == nil ? "（按第一个可写特征回退）" : "（精确匹配）")")
             // 之前某个无可写特征的服务可能已把错误挂上，找到目标后清掉
             if lastError == Self.noWritableMessage { lastError = nil }
         } else if pendingCharacteristicDiscoveries == 0 {
@@ -446,6 +466,7 @@ extension TurntableService: CBCentralManagerDelegate, CBPeripheralDelegate {
     ) {
         MainActor.assumeIsolated {
             writeCharacteristic = nil
+            secondaryWriteCharacteristic = nil
             state = .idle
             if error != nil {
                 lastError = "转台连接断开，将在下次进入嘉宾模式时自动重连"
@@ -474,12 +495,29 @@ extension TurntableService: CBCentralManagerDelegate, CBPeripheralDelegate {
                 var props: [String] = []
                 if characteristic.properties.contains(.write) { props.append("write") }
                 if characteristic.properties.contains(.writeWithoutResponse) { props.append("writeNR") }
-                if characteristic.properties.contains(.notify) { props.append("notify") }
+                if characteristic.properties.contains(.notify) {
+                    props.append("notify")
+                    peripheral.setNotifyValue(true, for: characteristic)
+                }
                 if characteristic.properties.contains(.read) { props.append("read") }
                 diagnostics.append("  特征 \(characteristic.uuid.uuidString) [\(props.joined(separator: ","))]")
             }
             pendingCharacteristicDiscoveries = max(0, pendingCharacteristicDiscoveries - 1)
             pickWriteCharacteristic(for: peripheral)
+        }
+    }
+
+    nonisolated func peripheral(
+        _ peripheral: CBPeripheral,
+        didUpdateValueFor characteristic: CBCharacteristic,
+        error: Error?
+    ) {
+        let data = characteristic.value
+        let uuid = characteristic.uuid.uuidString
+        MainActor.assumeIsolated {
+            guard let data, !data.isEmpty else { return }
+            let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
+            diagnostics.append("← 收到 \(uuid): \(hex)")
         }
     }
 

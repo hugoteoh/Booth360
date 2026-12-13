@@ -35,6 +35,7 @@ struct RootView: View {
                 Task { await viewModel.configureCamera() }
             }
         }
+        .environment(viewModel.engine)
         .environment(uploadQueue)
         .environment(eventCloudSync)
         .environment(systemMonitor)
