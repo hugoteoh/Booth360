@@ -1,4 +1,98 @@
 import SwiftUI
+import UIKit
+
+/// 内存缓存的风格缩略图加载器：
+/// 避免 SwiftUI List 在切换开关或拖动排序时取消 AsyncImage 请求导致永久显示占位图标。
+private enum ThemePosterCache {
+    static let images: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.timeoutIntervalForRequest = 15
+        config.httpMaximumConnectionsPerHost = 6
+        return URLSession(configuration: config)
+    }()
+
+    static func image(for urlString: String) -> UIImage? {
+        images.object(forKey: urlString as NSString)
+    }
+
+    static func load(urlString: String) async -> UIImage? {
+        if let cached = image(for: urlString) {
+            return cached
+        }
+        guard let url = URL(string: urlString) else { return nil }
+        for attempt in 0..<2 {
+            if Task.isCancelled { return nil }
+            do {
+                let (data, response) = try await session.data(from: url)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let raw = UIImage(data: data) else {
+                    continue
+                }
+                let thumb = raw.preparingThumbnail(of: CGSize(width: 120, height: 214)) ?? raw
+                images.setObject(thumb, forKey: urlString as NSString)
+                return thumb
+            } catch {
+                if Task.isCancelled { return nil }
+                if attempt == 0 {
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                }
+            }
+        }
+        return nil
+    }
+}
+
+private struct ThemePosterThumbnail: View {
+    let urlString: String?
+    @State private var image: UIImage?
+    @State private var isLoading = false
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.secondary.opacity(0.2))
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if isLoading {
+                ProgressView()
+                    .scaleEffect(0.7)
+            } else {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 36, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .task(id: urlString) {
+            guard let urlString, !urlString.isEmpty else {
+                image = nil
+                isLoading = false
+                return
+            }
+            if let cached = ThemePosterCache.image(for: urlString) {
+                image = cached
+                isLoading = false
+                return
+            }
+            isLoading = true
+            let loaded = await ThemePosterCache.load(urlString: urlString)
+            if !Task.isCancelled {
+                image = loaded
+                isLoading = false
+            }
+        }
+    }
+}
 
 /// 单场活动独立的 AI 风格挑选与排序页：
 /// 从云端拉取最新风格列表与封面，支持勾选、拖拽/箭头调整顺序，同步写入 COS 活动配置，
@@ -291,25 +385,7 @@ struct AIThemePickerView: View {
 
     @ViewBuilder
     private func themeThumb(urlString: String?) -> some View {
-        if let urlString, let url = URL(string: urlString) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.secondary.opacity(0.2))
-                        .overlay { Image(systemName: "sparkles").foregroundStyle(.secondary) }
-                }
-            }
-            .frame(width: 36, height: 64)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-        } else {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color.secondary.opacity(0.2))
-                .frame(width: 36, height: 64)
-                .overlay { Image(systemName: "sparkles").foregroundStyle(.secondary) }
-        }
+        ThemePosterThumbnail(urlString: urlString)
     }
 
     private func deduplicated(_ ids: [String]) -> [String] {
