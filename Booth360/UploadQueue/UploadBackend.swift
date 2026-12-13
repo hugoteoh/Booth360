@@ -44,7 +44,7 @@ enum UploadMode: String, CaseIterable, Identifiable {
     }
 
     static var current: UploadMode {
-        get { UploadMode(rawValue: UserDefaults.standard.string(forKey: "booth360.uploadMode") ?? "off") ?? .off }
+        get { UploadMode(rawValue: UserDefaults.standard.string(forKey: "booth360.uploadMode") ?? "cos") ?? .cos }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "booth360.uploadMode") }
     }
 }

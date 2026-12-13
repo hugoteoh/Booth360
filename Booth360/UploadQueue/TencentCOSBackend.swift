@@ -30,15 +30,67 @@ struct COSConfig {
         static let customDomain = "booth360.cos.customDomain"
     }
 
+    /// 炎炎乐默认 COS 公开参数（不含密钥；密钥可通过排期账号一键安全拉取存入 Keychain）。
+    static let defaultRegion = "ap-shanghai"
+    static let defaultBucket = "yanyanle-glambot-1391456655"
+    static let defaultCustomDomain = "booth360.yanyanle.com"
+    static let deviceConfigURL = URL(string: "https://booth360.yanyanle.com/booth360/ai-api/device-config")!
+
     static func load() -> COSConfig {
         let defaults = UserDefaults.standard
+        let savedBucket = defaults.string(forKey: Key.bucket)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let savedDomain = defaults.string(forKey: Key.customDomain)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return COSConfig(
-            region: defaults.string(forKey: Key.region) ?? "ap-shanghai",
-            bucket: defaults.string(forKey: Key.bucket) ?? "",
+            region: defaults.string(forKey: Key.region) ?? defaultRegion,
+            bucket: savedBucket.isEmpty ? defaultBucket : savedBucket,
             secretId: defaults.string(forKey: Key.secretId) ?? "",
             secretKey: KeychainStore.get(Key.secretKey) ?? "",
-            customDomain: defaults.string(forKey: Key.customDomain) ?? ""
+            customDomain: savedDomain.isEmpty ? defaultCustomDomain : savedDomain
         )
+    }
+
+    private struct DeviceConfigResponse: Decodable {
+        let region: String
+        let bucket: String
+        let secretId: String
+        let secretKey: String
+        let customDomain: String
+    }
+
+    /// 用炎炎乐排期/后台账号一键从服务端安全拉取完整 COS 配置，免去在新手机手动复制粘贴密钥。
+    static func fetchFromCompanyServer(username: String, password: String) async throws -> COSConfig {
+        var request = URLRequest(url: deviceConfigURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 15
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "username": username.trimmingCharacters(in: .whitespacesAndNewlines),
+            "password": password,
+        ])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw UploadError.network("服务器无响应")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 {
+                throw UploadError.network("账号或密码错误，请使用炎炎乐排期/后台账号")
+            }
+            if http.statusCode == 429 {
+                throw UploadError.network("尝试次数过多，请稍后再试")
+            }
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw UploadError.serverRejected(statusCode: http.statusCode, body: body)
+        }
+        let decoded = try JSONDecoder().decode(DeviceConfigResponse.self, from: data)
+        var config = COSConfig(
+            region: decoded.region,
+            bucket: decoded.bucket,
+            secretId: decoded.secretId,
+            secretKey: decoded.secretKey,
+            customDomain: decoded.customDomain
+        )
+        config.save()
+        return config
     }
 
     /// 保存时去掉每个字段的首尾空白/换行——手机上粘贴密钥经常带尾巴，

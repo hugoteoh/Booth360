@@ -15,6 +15,9 @@ struct AdminSettingsView: View {
     @State private var pin = PINPadView.storedPIN
     @State private var uploadMode = UploadMode.current
     @State private var cosConfig = COSConfig.load()
+    @State private var quickUsername = ""
+    @State private var quickPassword = ""
+    @State private var isAutoConfiguring = false
     @State private var profile = AccountStore.load()
     @State private var message: String?
     @State private var externalWall = ExternalWallController.shared
@@ -66,6 +69,27 @@ struct AdminSettingsView: View {
                 }
 
                 if uploadMode == .cos {
+                    if !cosConfig.isComplete {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("新手机一键配置（无需手填密钥）")
+                                .font(.subheadline.weight(.semibold))
+                            TextField("炎炎乐排期/后台账号", text: $quickUsername)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            SecureField("密码", text: $quickPassword)
+                            Button {
+                                Task { await autoConfigureCompanyCOS() }
+                            } label: {
+                                HStack {
+                                    if isAutoConfiguring { ProgressView().controlSize(.small) }
+                                    Text(isAutoConfiguring ? "正在自动配置…" : "一键自动填好 COS 并同步活动")
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .disabled(isAutoConfiguring || quickUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || quickPassword.isEmpty)
+                        }
+                        .padding(.vertical, 4)
+                    }
                     TextField("Region（如 ap-shanghai）", text: $cosConfig.region)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -228,6 +252,26 @@ struct AdminSettingsView: View {
             Text("独立电视大屏")
         } footer: {
             Text("电视需支持 AirPlay，无需电视浏览器或电脑。网格仅一条播放，其余显示静态画面，拍摄优先；手机高温时会暂停播放。使用时请保持 Booth360 在前台。")
+        }
+    }
+
+    private func autoConfigureCompanyCOS() async {
+        isAutoConfiguring = true
+        defer { isAutoConfiguring = false }
+        do {
+            let fetched = try await COSConfig.fetchFromCompanyServer(
+                username: quickUsername,
+                password: quickPassword
+            )
+            cosConfig = fetched
+            quickPassword = ""
+            UploadMode.current = .cos
+            uploadMode = .cos
+            uploadQueue.enqueueAllPending()
+            await eventCloudSync.syncAll(context: modelContext, force: true)
+            message = "配置成功！已自动填好公司 COS，并同步全部云端活动与素材。"
+        } catch {
+            message = "自动配置失败：\(error.localizedDescription)"
         }
     }
 

@@ -183,9 +183,10 @@ final class UploadTests: XCTestCase {
             width: 1080,
             height: 1920,
             settingsSummary: "test",
+            sourceClipID: nil,
             eventID: eventID
         )
-        render.uploadState = .done
+        render.uploadState = UploadState.done
         render.remoteURLString = "https://booth360.yanyanle.com/booth360/\(render.id.uuidString.lowercased())/index.html"
         render.aiSourceCOSHost = nil
         context.insert(render)
