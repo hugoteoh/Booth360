@@ -212,12 +212,30 @@ struct MusicPickerView: View {
             return
         }
         stopPreview()
+        // 复用与底层 AVCaptureSession 兼容的 .playAndRecord + 扬声器混音配置，
+        // 避免后台相机运行或通话/投屏占线时 setCategory(.playback) 抛出 OSStatus 561017449 (!pri)。
+        let session = AVAudioSession.sharedInstance()
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
+            try session.setCategory(
+                .playAndRecord,
+                mode: .default,
+                options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers]
+            )
+            try session.setActive(true)
+        } catch {
+            // 若设备当前被更高优先级音频会话占用，回退为混音播放且不中断试听
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+        }
+        do {
             let player = try AVAudioPlayer(contentsOf: url)
             player.numberOfLoops = -1
-            player.play()
+            player.volume = 1.0
+            player.prepareToPlay()
+            guard player.play() else {
+                errorMessage = "试听未能启动播放，请检查手机静音开关或关闭正在进行的语音/通话后重试。"
+                return
+            }
             audioPlayer = player
             playingTrackID = id
         } catch {
