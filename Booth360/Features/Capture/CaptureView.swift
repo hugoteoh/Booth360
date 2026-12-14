@@ -16,6 +16,8 @@ struct CaptureView: View {
     @State private var editingClip: SourceClip?
     /// 管理员待机时可直接调整当前模式，嘉宾流程不显示此入口。
     @State private var editingShotMode: ShotMode?
+    /// 拍摄主页底部悬浮「色温与曝光」实时调节面板（不遮挡上方实时画面）。
+    @State private var showColorControls = false
     @AppStorage("booth360.activeEventID") private var activeEventIDRaw = ""
 
     private var engine: CameraEngine { viewModel.engine }
@@ -47,7 +49,19 @@ struct CaptureView: View {
                 topBar
                 warningsBanner
                 Spacer()
-                bottomControls
+                if showColorControls && viewModel.phase == .idle {
+                    CameraColorControlPanel(
+                        viewModel: viewModel,
+                        onClose: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showColorControls = false
+                            }
+                        }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    bottomControls
+                }
             }
 
             if case .countingDown(let remaining) = viewModel.phase {
@@ -143,7 +157,13 @@ struct CaptureView: View {
             viewModel.isEditingShotMode = modeID != nil
         }
         .onChange(of: canEditShotMode) { _, canEdit in
-            if !canEdit { closeShotModeEditor() }
+            if !canEdit {
+                closeShotModeEditor()
+                showColorControls = false
+            }
+        }
+        .onChange(of: showColorControls) { _, open in
+            viewModel.isAdjustingColor = open
         }
         .alert("出错了", isPresented: Binding(
             get: { viewModel.errorMessage != nil },
@@ -415,6 +435,25 @@ struct CaptureView: View {
                 )
             }
 
+            // 实时硬件色温/白平衡锁定 + 曝光调节入口（零额外渲染耗时，所见即所得）
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showColorControls = true
+                }
+            } label: {
+                let active = viewModel.manualControls.hasActiveColorAdjustment
+                Label(viewModel.manualControls.colorSummaryBadge, systemImage: "camera.filters")
+                    .font(.footnote.weight(active ? .bold : .medium))
+                    .foregroundStyle(active ? .black : .white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(
+                        active ? AnyShapeStyle(Color.yellow.opacity(0.92)) : AnyShapeStyle(.black.opacity(0.45)),
+                        in: Capsule()
+                    )
+            }
+            .disabled(viewModel.isBusy || engine.status != .running)
+
             // 有模式排时长跟模式走，无模式时才显示「录 Ns」
             if viewModel.shotModes.isEmpty {
                 Menu {
@@ -509,6 +548,185 @@ struct CaptureView: View {
                 .background(.yellow, in: Capsule())
                 .padding(.top, 60)
             Spacer()
+        }
+    }
+}
+
+/// 底部悬浮「色温 / 白平衡锁定 / 曝光」实时调节面板：
+/// 半透明紧凑布局，上方约 65% 画面完全露出，拖动滑杆时直接看真人肤色变化。
+private struct CameraColorControlPanel: View {
+    @Bindable var viewModel: CaptureViewModel
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Label("色温与曝光（实时硬件生效）", systemImage: "camera.filters")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                Spacer()
+                Button("恢复自动") {
+                    viewModel.resetColorControls()
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.white.opacity(0.14), in: Capsule())
+
+                Button("完成") {
+                    onClose()
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(.white, in: Capsule())
+            }
+
+            // 一键现场预设（专治酒店暖黄灯 + 蓝幕偏黄）
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(WhiteBalancePreset.allCases) { preset in
+                        let selected = preset.matches(viewModel.manualControls)
+                        Button {
+                            viewModel.applyWhiteBalancePreset(preset)
+                        } label: {
+                            VStack(spacing: 2) {
+                                Text(preset.title)
+                                    .font(.caption.weight(.semibold))
+                                Text(preset.subtitle)
+                                    .font(.system(size: 10).monospacedDigit())
+                                    .opacity(0.75)
+                            }
+                            .foregroundStyle(selected ? .black : .white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                selected ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(.white.opacity(0.14)),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 手动白平衡锁定开关 + 色温微调滑杆
+            VStack(spacing: 8) {
+                HStack {
+                    Toggle(isOn: Binding(
+                        get: { viewModel.manualControls.whiteBalanceLocked },
+                        set: { viewModel.toggleWhiteBalanceLock($0) }
+                    )) {
+                        Text("锁定白平衡（防旋转时忽黄忽蓝）")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.white)
+                    }
+                    .tint(.yellow)
+                }
+
+                sliderRow(
+                    title: "色温",
+                    valueText: viewModel.manualControls.whiteBalanceLocked
+                        ? "\(Int(viewModel.manualControls.temperature.rounded()))K"
+                        : "自动",
+                    leftHint: "偏冷去黄",
+                    rightHint: "偏暖",
+                    value: Binding(
+                        get: { Double(viewModel.manualControls.temperature) },
+                        set: { newValue in
+                            if !viewModel.manualControls.whiteBalanceLocked {
+                                viewModel.manualControls.whiteBalanceLocked = true
+                            }
+                            viewModel.manualControls.temperature = Float(newValue)
+                            viewModel.applyManualControls()
+                        }
+                    ),
+                    range: 2500...8000,
+                    step: 50
+                )
+
+                sliderRow(
+                    title: "色调",
+                    valueText: viewModel.manualControls.whiteBalanceLocked
+                        ? String(format: "%+.0f", viewModel.manualControls.tint)
+                        : "自动",
+                    leftHint: "偏绿",
+                    rightHint: "偏粉润",
+                    value: Binding(
+                        get: { Double(viewModel.manualControls.tint) },
+                        set: { newValue in
+                            if !viewModel.manualControls.whiteBalanceLocked {
+                                viewModel.manualControls.whiteBalanceLocked = true
+                            }
+                            viewModel.manualControls.tint = Float(newValue)
+                            viewModel.applyManualControls()
+                        }
+                    ),
+                    range: -50...50,
+                    step: 1
+                )
+
+                sliderRow(
+                    title: "曝光亮度",
+                    valueText: String(format: "%+.1f EV", viewModel.manualControls.exposureBias),
+                    leftHint: "暗",
+                    rightHint: "亮",
+                    value: Binding(
+                        get: { Double(viewModel.manualControls.exposureBias) },
+                        set: { newValue in
+                            viewModel.manualControls.exposureLocked = false
+                            viewModel.manualControls.exposureBias = Float(newValue)
+                            viewModel.applyManualControls()
+                        }
+                    ),
+                    range: -2.0...2.0,
+                    step: 0.1
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(.white.opacity(0.18), lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
+    }
+
+    private func sliderRow(
+        title: String,
+        valueText: String,
+        leftHint: String,
+        rightHint: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double
+    ) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                Spacer()
+                Text(valueText)
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .foregroundStyle(.yellow)
+            }
+            HStack(spacing: 8) {
+                Text(leftHint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 44, alignment: .leading)
+                Slider(value: value, in: range, step: step)
+                    .tint(.yellow)
+                Text(rightHint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 34, alignment: .trailing)
+            }
         }
     }
 }

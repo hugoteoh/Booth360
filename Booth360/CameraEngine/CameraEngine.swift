@@ -131,6 +131,9 @@ final class CameraEngine {
                 do {
                     let result = try configureOnSessionQueue(configuration, includeAudio: includeAudio)
                     if !session.isRunning { session.startRunning() }
+                    if let saved = lastManualControls {
+                        applyManualControlsOnSessionQueue(saved)
+                    }
                     continuation.resume(returning: result)
                 } catch {
                     continuation.resume(throwing: error)
@@ -441,59 +444,68 @@ final class CameraEngine {
 
     // MARK: - 手动控制
 
+    /// 仅在 sessionQueue 上读写：切换镜头/分辨率/进入嘉宾模式后自动恢复色温与曝光锁定。
+    @ObservationIgnored private var lastManualControls: ManualControlState?
+
     /// 下发手动控制。所有值先经 ControlClamp 钳制，避免超范围崩溃。
     func applyManualControls(_ state: ManualControlState) {
         sessionQueue.async { [self] in
-            guard let device = videoDeviceInput?.device else { return }
-            let limits = Self.limits(for: device)
-            do {
-                try device.lockForConfiguration()
-                defer { device.unlockForConfiguration() }
+            lastManualControls = state
+            applyManualControlsOnSessionQueue(state)
+        }
+    }
 
-                if state.exposureLocked, device.isExposureModeSupported(.custom) {
-                    let duration = CMTime(
-                        seconds: ControlClamp.shutterSeconds(state.shutterSeconds, limits: limits),
-                        preferredTimescale: 1_000_000_000
-                    )
-                    device.setExposureModeCustom(
-                        duration: duration,
-                        iso: ControlClamp.iso(state.iso, limits: limits),
-                        completionHandler: nil
-                    )
-                } else if device.isExposureModeSupported(.continuousAutoExposure) {
-                    device.exposureMode = .continuousAutoExposure
-                    device.setExposureTargetBias(
-                        ControlClamp.exposureBias(state.exposureBias, limits: limits),
-                        completionHandler: nil
-                    )
-                }
+    /// 仅在 sessionQueue 上调用。
+    private func applyManualControlsOnSessionQueue(_ state: ManualControlState) {
+        guard let device = videoDeviceInput?.device else { return }
+        let limits = Self.limits(for: device)
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
 
-                if state.focusLocked, device.isFocusModeSupported(.locked) {
-                    device.setFocusModeLocked(
-                        lensPosition: ControlClamp.lensPosition(state.lensPosition),
-                        completionHandler: nil
-                    )
-                } else if device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusMode = .continuousAutoFocus
-                }
-
-                if state.whiteBalanceLocked, device.isWhiteBalanceModeSupported(.locked) {
-                    let temperatureAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
-                        temperature: ControlClamp.temperature(state.temperature),
-                        tint: ControlClamp.tint(state.tint)
-                    )
-                    var gains = device.deviceWhiteBalanceGains(for: temperatureAndTint)
-                    let maxGain = device.maxWhiteBalanceGain
-                    gains.redGain = ControlClamp.whiteBalanceGain(gains.redGain, maxGain: maxGain)
-                    gains.greenGain = ControlClamp.whiteBalanceGain(gains.greenGain, maxGain: maxGain)
-                    gains.blueGain = ControlClamp.whiteBalanceGain(gains.blueGain, maxGain: maxGain)
-                    device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
-                } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
-                    device.whiteBalanceMode = .continuousAutoWhiteBalance
-                }
-            } catch {
-                AppLogger.camera.error("手动控制下发失败: \(error.localizedDescription, privacy: .public)")
+            if state.exposureLocked, device.isExposureModeSupported(.custom) {
+                let duration = CMTime(
+                    seconds: ControlClamp.shutterSeconds(state.shutterSeconds, limits: limits),
+                    preferredTimescale: 1_000_000_000
+                )
+                device.setExposureModeCustom(
+                    duration: duration,
+                    iso: ControlClamp.iso(state.iso, limits: limits),
+                    completionHandler: nil
+                )
+            } else if device.isExposureModeSupported(.continuousAutoExposure) {
+                device.exposureMode = .continuousAutoExposure
+                device.setExposureTargetBias(
+                    ControlClamp.exposureBias(state.exposureBias, limits: limits),
+                    completionHandler: nil
+                )
             }
+
+            if state.focusLocked, device.isFocusModeSupported(.locked) {
+                device.setFocusModeLocked(
+                    lensPosition: ControlClamp.lensPosition(state.lensPosition),
+                    completionHandler: nil
+                )
+            } else if device.isFocusModeSupported(.continuousAutoFocus) {
+                device.focusMode = .continuousAutoFocus
+            }
+
+            if state.whiteBalanceLocked, device.isWhiteBalanceModeSupported(.locked) {
+                let temperatureAndTint = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(
+                    temperature: ControlClamp.temperature(state.temperature),
+                    tint: ControlClamp.tint(state.tint)
+                )
+                var gains = device.deviceWhiteBalanceGains(for: temperatureAndTint)
+                let maxGain = device.maxWhiteBalanceGain
+                gains.redGain = ControlClamp.whiteBalanceGain(gains.redGain, maxGain: maxGain)
+                gains.greenGain = ControlClamp.whiteBalanceGain(gains.greenGain, maxGain: maxGain)
+                gains.blueGain = ControlClamp.whiteBalanceGain(gains.blueGain, maxGain: maxGain)
+                device.setWhiteBalanceModeLocked(with: gains, completionHandler: nil)
+            } else if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+                device.whiteBalanceMode = .continuousAutoWhiteBalance
+            }
+        } catch {
+            AppLogger.camera.error("手动控制下发失败: \(error.localizedDescription, privacy: .public)")
         }
     }
 

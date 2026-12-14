@@ -62,6 +62,9 @@ final class CaptureViewModel {
     var isEditingShotMode = false {
         didSet { updateAutomation() }
     }
+    var isAdjustingColor = false {
+        didSet { updateAutomation() }
+    }
 
     var selectedShotMode: ShotMode? {
         shotModes.first { $0.id == selectedShotModeID } ?? shotModes.first
@@ -98,6 +101,7 @@ final class CaptureViewModel {
         self.storage = storage
         adminConfiguration = Self.loadConfiguration()
         settings = Self.loadSettings()
+        manualControls = ManualControlState.load()
     }
 
     var isBusy: Bool { phase != .idle || processingEngine.isBusy }
@@ -107,6 +111,7 @@ final class CaptureViewModel {
 
     func configureCamera() async {
         await engine.configure(adminConfiguration)
+        engine.applyManualControls(manualControls)
         motionTrigger.onTrigger = { [weak self] in self?.startTapped() }
         updateAutomation()
     }
@@ -129,7 +134,7 @@ final class CaptureViewModel {
             selectedShotModeID = event?.preferredShotMode.id
         }
 
-        if phase == .idle, review == nil, !processingEngine.isBusy, !isEditingShotMode,
+        if phase == .idle, review == nil, !processingEngine.isBusy, !isEditingShotMode, !isAdjustingColor,
            hub?.guestActive != true,
            event?.motionTriggerEnabled == true, engine.status == .running {
             motionTrigger.start()
@@ -484,6 +489,28 @@ final class CaptureViewModel {
     }
 
     func applyManualControls() {
+        manualControls.save()
         engine.applyManualControls(manualControls)
+    }
+
+    func toggleWhiteBalanceLock(_ locked: Bool) {
+        if locked && !manualControls.whiteBalanceLocked {
+            willToggleLock(whiteBalance: true)
+        }
+        manualControls.whiteBalanceLocked = locked
+        applyManualControls()
+    }
+
+    func applyWhiteBalancePreset(_ preset: WhiteBalancePreset) {
+        preset.apply(to: &manualControls)
+        applyManualControls()
+    }
+
+    func resetColorControls() {
+        manualControls.whiteBalanceLocked = false
+        manualControls.temperature = 5000
+        manualControls.tint = 0
+        manualControls.exposureBias = 0
+        applyManualControls()
     }
 }

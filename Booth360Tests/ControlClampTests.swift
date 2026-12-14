@@ -55,4 +55,53 @@ final class ControlClampTests: XCTestCase {
         XCTAssertEqual(ManualControlState.shutterLabel(1.0 / 120.0), "1/120")
         XCTAssertEqual(ManualControlState.shutterLabel(1.0 / 60.0), "1/60")
     }
+
+    func testWhiteBalancePresetsAndSummaryBadge() {
+        var state = ManualControlState()
+        XCTAssertEqual(state.colorSummaryBadge, "色温/曝光")
+        XCTAssertFalse(state.hasActiveColorAdjustment)
+        XCTAssertTrue(WhiteBalancePreset.auto.matches(state))
+
+        WhiteBalancePreset.antiYellow.apply(to: &state)
+        XCTAssertTrue(state.whiteBalanceLocked)
+        XCTAssertEqual(state.temperature, 3600)
+        XCTAssertEqual(state.tint, 4)
+        XCTAssertTrue(WhiteBalancePreset.antiYellow.matches(state))
+        XCTAssertEqual(state.colorSummaryBadge, "3600K")
+
+        state.exposureBias = 0.4
+        XCTAssertEqual(state.colorSummaryBadge, "3600K · +0.4EV")
+
+        WhiteBalancePreset.auto.apply(to: &state)
+        XCTAssertFalse(state.whiteBalanceLocked)
+        XCTAssertEqual(state.colorSummaryBadge, "+0.4EV")
+    }
+
+    func testManualControlStatePersistenceAndClamping() {
+        let suiteName = "ControlClampTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var state = ManualControlState()
+        state.whiteBalanceLocked = true
+        state.temperature = 3400
+        state.tint = 8
+        state.exposureBias = 0.5
+        state.save(defaults: defaults)
+
+        let loaded = ManualControlState.load(defaults: defaults)
+        XCTAssertTrue(loaded.whiteBalanceLocked)
+        XCTAssertEqual(loaded.temperature, 3400)
+        XCTAssertEqual(loaded.tint, 8)
+        XCTAssertEqual(loaded.exposureBias, 0.5, accuracy: 0.001)
+
+        // Verify out-of-range stored values are clamped safely on load
+        defaults.set(Float(100), forKey: "booth360.camera.temperature")
+        defaults.set(Float(999), forKey: "booth360.camera.tint")
+        defaults.set(Float(9.0), forKey: "booth360.camera.exposureBias")
+        let clamped = ManualControlState.load(defaults: defaults)
+        XCTAssertEqual(clamped.temperature, 2500)
+        XCTAssertEqual(clamped.tint, 150)
+        XCTAssertEqual(clamped.exposureBias, 2.0, accuracy: 0.001)
+    }
 }
